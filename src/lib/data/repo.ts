@@ -50,8 +50,8 @@ export type Unsubscribe = () => void;
 export interface TripPrices {
   prices: PriceObs[];
   targets: PriceTarget[];
-  /** The database refused (its rules for prices aren't deployed yet), so nothing can be shared. */
-  blocked?: boolean;
+  /** The database refused prices (its rules for them aren't deployed), so they are kept on this device. */
+  deviceOnly?: boolean;
 }
 export type BundleListener = (bundle: TripBundle | null, error?: Error) => void;
 

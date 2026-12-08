@@ -49,7 +49,7 @@ export function LegPrices({
   const route = `${leg.from.name} → ${leg.to.name}`;
   const legKey = legKeyOf(leg.from.id, leg.to.id);
   const open = useLegOpen(legKey);
-  const { prices, targets, blocked } = usePrices(tripId);
+  const { prices, targets, deviceOnly } = usePrices(tripId);
   const now = useNow();
   const deals = legDeals(prices, targets, legKey, planned?.perPerson ?? null, now);
 
@@ -134,7 +134,7 @@ export function LegPrices({
             estimate={planned?.perPerson ?? null}
             prices={prices}
             targets={targets}
-            blocked={blocked ?? false}
+            deviceOnly={deviceOnly ?? false}
             onBook={(source, perPerson) =>
               onBook({ mode: leg.mode, source, amount: perPerson === null ? null : perPerson * people })
             }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState, type FormEvent } from "react";
-import { BellRing, CircleAlert, Radar, Tag } from "lucide-react";
+import { BellRing, Radar, Smartphone, Tag } from "lucide-react";
 import type { Currency, PriceObs, PriceTarget } from "@/lib/domain/types";
 import type { Leg } from "@/lib/engine/route";
 import { formatMoney, parseAmount } from "@/lib/engine/money";
@@ -165,7 +165,7 @@ export function PriceTracker({
   estimate,
   prices,
   targets,
-  blocked,
+  deviceOnly,
   onBook,
 }: {
   tripId: string;
@@ -178,7 +178,7 @@ export function PriceTracker({
   estimate: number | null;
   prices: readonly PriceObs[];
   targets: readonly PriceTarget[];
-  blocked: boolean;
+  deviceOnly: boolean;
   onBook: (source: string, perPerson: number | null) => void;
 }) {
   const toast = useToast();
@@ -296,14 +296,10 @@ export function PriceTracker({
         </div>
       </div>
 
-      {blocked && (
-        <p
-          role="status"
-          className="flex items-start gap-2 rounded-xl bg-bad/10 px-3 py-2 text-label text-bad"
-        >
-          <CircleAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-          Prices can’t be shared yet: the trip’s database hasn’t been updated to allow them. Ask whoever runs
-          TripSplit to deploy the latest Firestore rules.
+      {deviceOnly && (
+        <p role="status" className="flex items-start gap-2 rounded-xl bg-accent/10 px-3 py-2 text-label">
+          <Smartphone size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+          Fares and alerts you log are saved on this device for now, so only you see them here.
         </p>
       )}
       <p className="px-1 text-caption text-muted">{NOTE}</p>

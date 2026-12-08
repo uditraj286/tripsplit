@@ -44,6 +44,12 @@ import { familyViewSchema, type FamilyView } from "@/lib/engine/family";
 import { logWarn } from "@/lib/log";
 import { runInBackground } from "@/lib/async";
 import {
+  devicePricesView,
+  isPermissionError,
+  saveDevicePrice,
+  saveDeviceTarget,
+} from "@/lib/data/devicePrices";
+import {
   ConflictError,
   NotAllowedError,
   type BundleListener,
@@ -375,29 +381,26 @@ export class FirestoreRepo implements TripRepo {
     await sent(deleteDoc(doc(this.sub(tripId, "payments"), paymentId)));
   }
 
-  /** Trips where the database refused a price: shown as a notice instead of prices silently vanishing. */
-  private readonly priceBlocked = new Map<string, Set<() => void>>();
+  /** Trips whose prices the database refused: the tracker keeps them on this device instead (devicePrices.ts). */
+  private readonly pricesOnDevice = new Set<string>();
+  private readonly priceWatchers = new Map<string, Set<() => void>>();
 
-  private refusePrices(tripId: string, e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e);
-    logWarn("firestore", msg);
-    if (!msg.includes("permission")) return;
-    const set = this.priceBlocked.get(tripId) ?? new Set();
-    this.priceBlocked.set(tripId, set);
-    set.forEach((notify) => notify());
+  private keepPricesOnDevice(tripId: string) {
+    this.pricesOnDevice.add(tripId);
+    this.priceWatchers.get(tripId)?.forEach((notify) => notify());
   }
 
   subscribePrices(tripId: string, listener: (prices: TripPrices) => void) {
     let unsub = () => {};
     let cancelled = false;
-    let last: TripPrices = { prices: [], targets: [] };
-    const onBlocked = () => {
-      last = { ...last, blocked: true };
-      listener(last);
-    };
-    const watchers = this.priceBlocked.get(tripId) ?? new Set();
-    watchers.add(onBlocked);
-    this.priceBlocked.set(tripId, watchers);
+    const showDevice = () => listener(devicePricesView(tripId));
+    const watchers = this.priceWatchers.get(tripId) ?? new Set();
+    watchers.add(showDevice);
+    this.priceWatchers.set(tripId, watchers);
+    if (this.pricesOnDevice.has(tripId)) {
+      queueMicrotask(showDevice);
+      return () => void watchers.delete(showDevice);
+    }
     this.user().then(
       () => {
         if (cancelled) return;
@@ -405,19 +408,18 @@ export class FirestoreRepo implements TripRepo {
         unsub = onSnapshot(
           query(this.sub(tripId, "prices"), orderBy("at", "desc"), limit(300)),
           (s) => {
+            if (this.pricesOnDevice.has(tripId)) return;
             const targets = s.docs.filter((d) => d.data().kind === "target");
             const prices = s.docs.filter((d) => d.data().kind !== "target");
-            last = {
+            listener({
               prices: parseAll(priceSchema, prices, "id"),
               targets: parseAll(priceTargetSchema, targets, "id"),
-              blocked: last.blocked,
-            };
-            listener(last);
+            });
           },
           (e) => {
-            // Until the rules for prices are deployed, the tracker still works with an empty history.
             logWarn("firestore", e.message);
-            listener({ prices: [], targets: [], blocked: e.message.includes("permission") });
+            if (isPermissionError(e)) this.keepPricesOnDevice(tripId);
+            else listener({ prices: [], targets: [] });
           },
         );
       },
@@ -425,23 +427,35 @@ export class FirestoreRepo implements TripRepo {
     );
     return () => {
       cancelled = true;
-      watchers.delete(onBlocked);
+      watchers.delete(showDevice);
       unsub();
     };
   }
 
+  /** Share a price with the group; if the database refuses, keep it on this device so nothing is lost. */
+  private async writePrice(tripId: string, id: string, data: PriceObs | PriceTarget, keep: () => void) {
+    if (this.pricesOnDevice.has(tripId)) {
+      keep();
+      this.keepPricesOnDevice(tripId);
+      return;
+    }
+    const write = setDoc(doc(this.sub(tripId, "prices"), id), data).catch((e: unknown) => {
+      if (!isPermissionError(e)) throw e;
+      logWarn("firestore", "Prices aren't allowed by the database rules; keeping them on this device.");
+      keep();
+      this.keepPricesOnDevice(tripId);
+    });
+    await sent(write);
+  }
+
   async addPrice(tripId: string, price: PriceObs) {
     const p = priceSchema.parse(price);
-    const write = setDoc(doc(this.sub(tripId, "prices"), p.id), p);
-    write.catch((e: unknown) => this.refusePrices(tripId, e));
-    await sent(write);
+    await this.writePrice(tripId, p.id, p, () => saveDevicePrice(tripId, p));
   }
 
   async setTarget(tripId: string, target: PriceTarget) {
     const t = priceTargetSchema.parse(target);
-    const write = setDoc(doc(this.sub(tripId, "prices"), t.id), t);
-    write.catch((e: unknown) => this.refusePrices(tripId, e));
-    await sent(write);
+    await this.writePrice(tripId, t.id, t, () => saveDeviceTarget(tripId, t));
   }
 
   async log(tripId: string, activity: Activity) {
