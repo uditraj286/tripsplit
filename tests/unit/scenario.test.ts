@@ -97,7 +97,8 @@ describe("route editing", () => {
   const ordered = orderStops(scenario().stops);
 
   it("inserts a stop anywhere by writing a single new key", () => {
-    for (let i = 0; i <= ordered.length; i++) {
+    const positions = Array.from({ length: ordered.length + 1 }, (_, i) => i);
+    for (const i of positions) {
       const key = keyForIndex(ordered, i);
       const next = orderStops([...ordered, { ...ordered[0]!, id: "new", orderKey: key }]);
       expect(next.findIndex((s) => s.id === "new")).toBe(i);

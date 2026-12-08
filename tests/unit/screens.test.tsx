@@ -41,11 +41,13 @@ beforeAll(() => {
     dispatchEvent: () => false,
   })) as typeof window.matchMedia;
   globalThis.ResizeObserver ??= class {
+    constructor(readonly callback: ResizeObserverCallback) {}
     observe() {}
     unobserve() {}
     disconnect() {}
   } as unknown as typeof ResizeObserver;
   globalThis.IntersectionObserver ??= class {
+    constructor(readonly callback: IntersectionObserverCallback) {}
     observe() {}
     unobserve() {}
     disconnect() {}

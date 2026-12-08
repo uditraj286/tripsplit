@@ -65,7 +65,7 @@ export function logPrice(
 
 /** Set the price alert for one leg. One per leg: a new one replaces the old. */
 export function setPriceTarget(tripId: string, legKey: string, perPerson: number): Promise<void> {
-  const safe = legKey.replace(/[^A-Za-z0-9_>-]/g, "").replace(">", "_");
+  const safe = legKey.replace(/[^A-Za-z0-9_>-]/g, "").replaceAll(">", "_");
   const target: PriceTarget = {
     id: `target_${safe}`.slice(0, 64),
     legKey,

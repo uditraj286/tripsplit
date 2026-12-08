@@ -34,6 +34,7 @@ beforeEach(async () => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
+      constructor(readonly callback: ResizeObserverCallback) {}
       observe() {}
       disconnect() {}
     },
