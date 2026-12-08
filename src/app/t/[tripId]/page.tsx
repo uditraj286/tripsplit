@@ -5,14 +5,12 @@ import { SpendByStop } from "@/components/overview/SpendByStop";
 import { TotalCost } from "@/components/overview/TotalCost";
 import { InsightCard } from "@/components/overview/InsightCard";
 import { RecentExpenses, RouteStrip } from "@/components/overview/BottomRow";
-import {
-  ComparisonCard,
-  DailyAreaCard,
-  HeatmapCard,
-  KpiRow,
-  SettledGauge,
-  WhoPaidCard,
-} from "@/components/overview/Dashboard";
+import { KpiRow } from "@/components/overview/KpiRow";
+import { HeatmapCard } from "@/components/overview/HeatmapCard";
+import { DailyAreaCard } from "@/components/overview/DailyAreaCard";
+import { ComparisonCard } from "@/components/overview/ComparisonCard";
+import { WhoPaidCard } from "@/components/overview/WhoPaidCard";
+import { SettledGauge } from "@/components/overview/SettledGauge";
 import { AssistantCard } from "@/components/ai/AssistantCard";
 import { ClosedBanner } from "@/components/settle/ClosedBanner";
 import { useTripCtx } from "@/components/trip/TripContext";

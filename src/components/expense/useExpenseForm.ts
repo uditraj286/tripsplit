@@ -123,7 +123,7 @@ export function useExpenseForm(b: TripBundle, meUid: string, seed?: ExpenseDraft
 
   const amount = parseAmount(f.amountText);
   const rate = f.currency === b.trip.currency ? 1 : Number(f.rateText);
-  const split = buildSplit(f);
+  const split = useMemo(() => buildSplit(f), [f]);
 
   const derived = useMemo(() => {
     const check: SplitCheck = amount ? checkSplit(split, amount) : { ok: false, reason: "Enter an amount." };
@@ -135,9 +135,7 @@ export function useExpenseForm(b: TripBundle, meUid: string, seed?: ExpenseDraft
         : new Map<string, number>();
     const inactive = new Set(b.members.filter((m) => !isActiveAt(m, f.occurredAt)).map((m) => m.uid));
     return { check, baseAmount, preview, inactive };
-    // split is rebuilt from f on every render; f is the real dependency.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [f, amount, rate, b.members, existing?.id]);
+  }, [f, split, amount, rate, b.members, existing?.id]);
 
   const setOccurredAt = (ms: number) =>
     setF((cur) => ({

@@ -24,10 +24,12 @@ function load(s: Where): Promise<StopSights | null> {
 /** Nearby sights for every placed stop, loaded once per place and shared across the app. */
 export function useSights(stops: readonly Where[]): Map<string, StopSights> {
   const [data, setData] = useState(new Map<string, StopSights>());
-  const key = stops.map((s) => `${s.id}:${s.lat}:${s.lon}:${s.name}`).join("|");
+  // A value key: the lookup re-runs only when a stop's id, name or position changes, not on every new array.
+  const key = JSON.stringify(stops.map(({ id, name, lat, lon }) => ({ id, name, lat, lon })));
   useEffect(() => {
     let gone = false;
-    Promise.all(stops.map(async (s) => [s.id, await load(s)] as const)).then(
+    const places = JSON.parse(key) as Where[];
+    Promise.all(places.map(async (s) => [s.id, await load(s)] as const)).then(
       (rows) => {
         if (gone) return;
         setData(new Map(rows.filter((r): r is readonly [string, StopSights] => r[1] !== null)));
@@ -37,8 +39,6 @@ export function useSights(stops: readonly Where[]): Map<string, StopSights> {
     return () => {
       gone = true;
     };
-    // `key` captures every stop field the lookup depends on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return data;
 }
