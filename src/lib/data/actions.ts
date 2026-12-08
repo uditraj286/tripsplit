@@ -264,23 +264,19 @@ export interface ExpenseDraft {
   note: string;
 }
 
-/**
- * Validate and save an expense. The split must add up, and people who were not on the trip at that time may be
- * charged only if this is a fixed cost or an admin explicitly includes them.
- */
-export async function saveExpense(
-  b: TripBundle,
-  me: Me,
-  draft: ExpenseDraft,
-  existing?: Expense,
-): Promise<Expense> {
+/** Reject a draft that could never be saved: closed trip, unknown currency, a split that doesn't add up. */
+function validateDraft(b: TripBundle, draft: ExpenseDraft) {
   requireOpen(b);
   if (!CURRENCIES.includes(draft.currency)) throw new Error("Unsupported currency.");
   const check = checkSplit(draft.split, draft.amount);
   if (!check.ok) throw new Error(check.reason);
   if (!b.members.some((m) => m.uid === draft.paidBy)) throw new Error("Pick who paid.");
+}
+
+/** The expense as it will be stored: base-currency amount, and creation details kept when editing. */
+function toExpense(b: TripBundle, me: Me, draft: ExpenseDraft, existing?: Expense): Expense {
   const fxRate = draft.currency === b.trip.currency ? 1 : draft.fxRate;
-  const candidate: Expense = {
+  return {
     id: existing?.id ?? newId(),
     ...draft,
     title: draft.title.trim(),
@@ -291,16 +287,34 @@ export async function saveExpense(
     createdAt: existing?.createdAt ?? Date.now(),
     rev: existing?.rev ?? 0,
   };
+}
+
+/** People charged while not on the trip. Allowed only for an admin, who is then recorded as including them. */
+function outsidersAllowed(b: TripBundle, me: Me, candidate: Expense): string[] {
   const outside = eligibilityIssues(candidate, b.members).map((i) => i.uid);
-  if (outside.length) {
-    if (!isAdmin(b, me.uid)) {
-      const names = outside.map((u) => nameOf(b, u)).join(", ");
-      throw new NotAllowedError(
-        `${names} wasn't on the trip then. Only an admin can include them in this expense.`,
-      );
-    }
-    candidate.adminIncluded = outside;
+  if (outside.length && !isAdmin(b, me.uid)) {
+    const names = outside.map((u) => nameOf(b, u)).join(", ");
+    throw new NotAllowedError(
+      `${names} wasn't on the trip then. Only an admin can include them in this expense.`,
+    );
   }
+  return outside;
+}
+
+/**
+ * Validate and save an expense. The split must add up, and people who were not on the trip at that time may be
+ * charged only if this is a fixed cost or an admin explicitly includes them.
+ */
+export async function saveExpense(
+  b: TripBundle,
+  me: Me,
+  draft: ExpenseDraft,
+  existing?: Expense,
+): Promise<Expense> {
+  validateDraft(b, draft);
+  const candidate = toExpense(b, me, draft, existing);
+  const outside = outsidersAllowed(b, me, candidate);
+  candidate.adminIncluded = outside;
   await getRepo().saveExpense(b.trip.id, candidate, existing ? existing.rev : null);
   const payer = nameOf(b, candidate.paidBy);
   const amount = formatMoney(candidate.baseAmount, b.trip.currency);
@@ -309,12 +323,10 @@ export async function saveExpense(
     me,
     existing ? `edited “${candidate.title}”` : `added “${candidate.title}” (${amount}) paid by ${payer}`,
   );
-  if (outside.length)
-    log(
-      b.trip.id,
-      me,
-      `included ${outside.map((u) => nameOf(b, u)).join(", ")} in “${candidate.title}” as admin`,
-    );
+  if (outside.length) {
+    const names = outside.map((u) => nameOf(b, u)).join(", ");
+    log(b.trip.id, me, `included ${names} in “${candidate.title}” as admin`);
+  }
   return candidate;
 }
 

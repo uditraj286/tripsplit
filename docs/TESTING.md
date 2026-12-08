@@ -5,8 +5,8 @@ Every push runs the same pipeline in CI (`.github/workflows/ci.yml`): secret sca
 with Playwright end-to-end and axe accessibility tests.
 
 ```bash
-npm run test:coverage   # 323 unit, component and API tests, with the coverage gate
-npm run test:e2e        # 15 browser journeys + axe (WCAG 2.2 AA), light and dark themes
+npm run test:coverage   # 338 unit, component and API tests, with the coverage gate
+npm run test:e2e        # 17 browser journeys + axe (WCAG 2.2 AA), light and dark themes
 npm run check           # lint + types + formatting + coverage, as CI runs it
 ```
 

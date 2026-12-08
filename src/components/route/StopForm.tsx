@@ -16,6 +16,48 @@ interface Place {
   lon: number;
 }
 
+/** The form's starting values: the stop being edited, or an empty stop reached by car. */
+export function draftOf(stop?: Stop): StopDraft {
+  if (!stop)
+    return { name: "", lat: null, lon: null, modeIn: "car", arriveAt: null, departAt: null, notes: "" };
+  const { name, lat, lon, modeIn, arriveAt, departAt, notes } = stop;
+  return { name, lat, lon, modeIn, arriveAt, departAt, notes };
+}
+
+/** What stops the stop from being saved, in plain words, or null. */
+export function stopProblem(d: Pick<StopDraft, "name" | "arriveAt" | "departAt">): string | null {
+  if (!d.name.trim()) return "Give the stop a name.";
+  if (d.arriveAt && d.departAt && d.departAt < d.arriveAt) return "Departure must be after arrival.";
+  return null;
+}
+
+/** "5.5 hours" or "2 days" between arriving and leaving, or null when either is missing. */
+export function stayLabel(arriveAt: number | null, departAt: number | null): string | null {
+  if (!arriveAt || !departAt || departAt <= arriveAt) return null;
+  const hours = Math.round(((departAt - arriveAt) / 3_600_000) * 10) / 10;
+  return hours >= 24 ? `${Math.round((hours / 24) * 10) / 10} days` : `${hours} hours`;
+}
+
+/** Place suggestions while a name is typed and no place is picked yet (debounced, cancelled on change). */
+function usePlaceSuggestions(name: string, lat: number | null) {
+  const [places, setPlaces] = useState<Place[]>([]);
+  useEffect(() => {
+    if (name.trim().length < 2 || lat !== null) return;
+    const ctl = new AbortController();
+    const t = setTimeout(() => {
+      fetch(`/api/geocode?q=${encodeURIComponent(name.trim())}`, { signal: ctl.signal })
+        .then((r) => r.json() as Promise<{ places: Place[] }>)
+        .then((j) => setPlaces(j.places))
+        .catch(() => setPlaces([]));
+    }, 300);
+    return () => {
+      clearTimeout(t);
+      ctl.abort();
+    };
+  }, [name, lat]);
+  return [places, setPlaces] as const;
+}
+
 /** Add or edit a stop: name with place search (for the map and distances), times, stay length and notes. */
 export function StopForm({
   stop,
@@ -28,45 +70,20 @@ export function StopForm({
   onSave: (d: StopDraft) => void;
   busy: boolean;
 }) {
-  const [d, setD] = useState<StopDraft>({
-    name: stop?.name ?? "",
-    lat: stop?.lat ?? null,
-    lon: stop?.lon ?? null,
-    modeIn: stop?.modeIn ?? "car",
-    arriveAt: stop?.arriveAt ?? null,
-    departAt: stop?.departAt ?? null,
-    notes: stop?.notes ?? "",
-  });
-  const [places, setPlaces] = useState<Place[]>([]);
+  const [d, setD] = useState<StopDraft>(() => draftOf(stop));
+  const [places, setPlaces] = usePlaceSuggestions(d.name, d.lat);
   const [error, setError] = useState<string | null>(null);
   const set = (p: Partial<StopDraft>) => setD((c) => ({ ...c, ...p }));
   const submitLabel = stop ? "Save stop" : "Add stop";
-
-  useEffect(() => {
-    if (d.name.trim().length < 2 || d.lat !== null) return;
-    const ctl = new AbortController();
-    const t = setTimeout(() => {
-      fetch(`/api/geocode?q=${encodeURIComponent(d.name.trim())}`, { signal: ctl.signal })
-        .then((r) => r.json() as Promise<{ places: Place[] }>)
-        .then((j) => setPlaces(j.places))
-        .catch(() => setPlaces([]));
-    }, 300);
-    return () => {
-      clearTimeout(t);
-      ctl.abort();
-    };
-  }, [d.name, d.lat]);
-
-  const stayHours =
-    d.arriveAt && d.departAt && d.departAt > d.arriveAt
-      ? Math.round(((d.departAt - d.arriveAt) / 3_600_000) * 10) / 10
-      : null;
+  const stay = stayLabel(d.arriveAt, d.departAt);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!d.name.trim()) return setError("Give the stop a name.");
-    if (d.arriveAt && d.departAt && d.departAt < d.arriveAt)
-      return setError("Departure must be after arrival.");
+    const problem = stopProblem(d);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     onSave({ ...d, name: d.name.trim() });
   };
 
@@ -162,11 +179,7 @@ export function StopForm({
           />
         </div>
       </div>
-      {stayHours !== null && (
-        <p className="text-caption text-muted">
-          Stay: {stayHours >= 24 ? `${Math.round((stayHours / 24) * 10) / 10} days` : `${stayHours} hours`}
-        </p>
-      )}
+      {stay && <p className="text-caption text-muted">Stay: {stay}</p>}
       <div>
         <label htmlFor="stop-notes" className="mb-1 block text-label font-medium">
           Notes

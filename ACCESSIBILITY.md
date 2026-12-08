@@ -7,6 +7,10 @@ TripSplit targets **WCAG 2.2 level AA** on every screen, in light and dark theme
 - **axe-core in CI:** the Playwright journeys run axe (WCAG 2.0/2.1/2.2 A and AA rules) on home, sign-in, every trip
   page, the assistant, the route tools and the family page, in both themes. Any violation fails the build
   ([`tests/e2e/pages.spec.ts`](tests/e2e/pages.spec.ts), [`tests/e2e/journeys.spec.ts`](tests/e2e/journeys.spec.ts)).
+- **Whole-page scans:** people, assistant and join pages are scanned as full pages, including the header, navigation
+  and dialogs, not only `main` ([`journeys.spec.ts`](tests/e2e/journeys.spec.ts)).
+- **Reflow (WCAG 1.4.10):** at 320 px wide, the overview, expenses, balances, settle and people pages have no sideways
+  scrolling ([`journeys.spec.ts`](tests/e2e/journeys.spec.ts)).
 - **Keyboard-only journey:** a test opens the demo, adds an expense and sees the balance change using only Tab, typing
   and Enter ([`journeys.spec.ts`](tests/e2e/journeys.spec.ts)).
 - **Component tests** check roles and names: segmented controls move with arrow keys, dialogs pass Escape to their owner, errors are

@@ -1,25 +1,31 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState } from "react";
 import { BellRing, Radar, Smartphone, Tag } from "lucide-react";
 import type { Currency, PriceObs, PriceTarget } from "@/lib/domain/types";
 import type { Leg } from "@/lib/engine/route";
-import { formatMoney, parseAmount } from "@/lib/engine/money";
+import { formatMoney } from "@/lib/engine/money";
 import { dayKey } from "@/lib/engine/time";
 import { useNow } from "@/lib/useNow";
 import { bookingAdvice, trend, type Range } from "@/lib/engine/deals";
 import { sourcesFor } from "@/lib/booking";
 import { MODE_NOUN } from "@/lib/engine/fares";
 import { input } from "@/components/ui/buttons";
-import { messageOf, useToast } from "@/components/ui/Toast";
-import { logPrice, setPriceTarget } from "@/components/route/usePrices";
-import { runInBackground } from "@/lib/async";
 import { card } from "./tracker/parts";
 import { StatCards } from "./tracker/StatCards";
-import { EstimateRows, SiteRows, type Guess } from "./tracker/SiteRows";
+import { EstimateRows, SiteRows } from "./tracker/SiteRows";
 import { FareDetail, type Tab } from "./tracker/FareDetail";
 import { AmountForm } from "./tracker/AmountForm";
-import { legDeals, buildStats, estimateStats } from "./tracker/legDeals";
+import {
+  legDeals,
+  buildStats,
+  estimateStats,
+  siteNamesFor,
+  estimateGuesses,
+  bySource,
+  type Deals,
+} from "./tracker/legDeals";
+import { useFareForms } from "./tracker/useFareForms";
 
 /** Live fare search is off (ADR-0022): the tracker shows our estimates and fares the group saw. */
 const NOTE =
@@ -36,6 +42,66 @@ function NoFares() {
         </p>
       </div>
     </div>
+  );
+}
+
+function TrackerHeader({
+  headingId,
+  from,
+  to,
+  noun,
+}: {
+  headingId: string;
+  from: string;
+  to: string;
+  noun: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-grad shadow-float">
+          <Radar size={19} aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <h4 id={headingId} className="font-semibold leading-tight">
+            Price tracker
+          </h4>
+          <p className="truncate text-caption text-muted">
+            {from} → {to} · {noun}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The device-only note, our estimate disclaimer, and the price alert when a fare drops under the target. */
+function TrackerNotices({
+  deviceOnly,
+  deals: d,
+  money,
+}: {
+  deviceOnly: boolean;
+  deals: Deals;
+  money: (v: number) => string;
+}) {
+  return (
+    <>
+      {deviceOnly && (
+        <p role="status" className="flex items-start gap-2 rounded-xl bg-accent/10 px-3 py-2 text-label">
+          <Smartphone size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+          Fares and alerts you log are saved on this device for now, so only you see them here.
+        </p>
+      )}
+      <p className="px-1 text-caption text-muted">{NOTE}</p>
+      {d.hit && d.target && (
+        <p className="flex items-center gap-2 rounded-xl bg-good/15 px-3 py-2.5 text-label font-medium text-good">
+          <BellRing size={16} aria-hidden="true" className="shrink-0" />
+          Price alert: {money(d.hit.perPerson)} on {d.hit.source} is under your {money(d.target.perPerson)}{" "}
+          target.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -71,23 +137,14 @@ export function PriceTracker({
   deviceOnly: boolean;
   onBook: (source: string, perPerson: number | null) => void;
 }) {
-  const toast = useToast();
   const now = useNow();
   const ids = useId();
   const d = legDeals(prices, targets, legKey, estimate, now);
-  const [busy, setBusy] = useState<"seen" | "target" | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [range, setRange] = useState<Range>("1w");
   const [tab, setTab] = useState<Tab>(d.best || estimate ? "overview" : "log");
   const sites = sourcesFor(leg.mode, leg.from.name, leg.to.name, date);
-  // Road legs are priced on the cab apps, not on the map link.
-  const siteNames =
-    leg.mode === "car" || leg.mode === "bike"
-      ? ["Uber", "Ola", "Rapido", "Other"]
-      : [...sites.map((s) => s.label).filter((l) => !/maps/i.test(l)), "Other"];
-  const [site, setSite] = useState(siteNames[0] ?? "Other");
-  const [seen, setSeen] = useState("");
-  const [targetText, setTargetText] = useState("");
+  const siteNames = siteNamesFor(leg.mode, sites);
   const money = (v: number) => formatMoney(v, currency, { whole: true });
   const symbol = formatMoney(0, currency, { whole: true }).replace(/[\d\s.,]/g, "") || currency;
   const advice = bookingAdvice(leg.mode, dayKey(now, timeZone), date);
@@ -97,63 +154,18 @@ export function PriceTracker({
     (day) => new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
   );
   const noun = MODE_NOUN[leg.mode];
-  const selected = d.ranked.find((o) => o.source.toLowerCase() === picked?.toLowerCase()) ?? d.best ?? null;
+  const forms = useFareForms({ tripId, legKey, mode: leg.mode, noun, siteNames, money, onLogged: setPicked });
+  const selected = bySource(d.ranked, picked) ?? d.best ?? null;
   const bookHref = (o: PriceObs) =>
-    sites.find((s) => s.label.toLowerCase() === o.source.toLowerCase())?.href ?? o.url ?? null;
+    bySource(
+      sites.map((x) => ({ ...x, source: x.label })),
+      o.source,
+    )?.href ??
+    o.url ??
+    null;
   const usual = d.verdict?.usual ?? null;
-  // Until a real fare arrives, every booking site shows our own range, clearly marked as an estimate.
-  const guesses: Guess[] =
-    d.ranked.length === 0 && d.band && estimate
-      ? sites
-          .filter((x) => !/maps/i.test(x.label))
-          .map((x) => ({
-            source: x.label,
-            href: x.href,
-            low: d.band?.low ?? 0,
-            high: d.band?.high ?? 0,
-            mid: estimate,
-          }))
-      : [];
-  const guess = guesses.find((g) => g.source.toLowerCase() === picked?.toLowerCase()) ?? guesses[0] ?? null;
-
-  const run = async (kind: "seen" | "target", work: () => Promise<void>) => {
-    setBusy(kind);
-    try {
-      await work();
-    } catch (e) {
-      toast(messageOf(e), "error");
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const saveSeen = (e: FormEvent) => {
-    e.preventDefault();
-    const perPerson = parseAmount(seen);
-    if (!perPerson) return toast("Enter the fare for one person, like 650.", "error");
-    runInBackground(
-      run("seen", async () => {
-        await logPrice(tripId, { legKey, source: site, mode: leg.mode, perPerson, by: "seen" });
-        setSeen("");
-        setPicked(site);
-        toast(`Saved ${money(perPerson)} on ${site} for everyone on the trip.`);
-      }),
-    );
-  };
-
-  const saveTarget = (e: FormEvent) => {
-    e.preventDefault();
-    const perPerson = parseAmount(targetText);
-    if (!perPerson) return toast("Enter a fare for one person, like 600.", "error");
-    runInBackground(
-      run("target", async () => {
-        await setPriceTarget(tripId, legKey, perPerson);
-        setTargetText("");
-        toast(`We’ll flag any fare under ${money(perPerson)} for this ${noun.toLowerCase()}.`);
-      }),
-    );
-  };
-
+  const guesses = estimateGuesses(d, sites, estimate);
+  const guess = bySource(guesses, picked) ?? guesses[0] ?? null;
   const stats = guess
     ? estimateStats(guess, people, money)
     : buildStats(
@@ -164,42 +176,16 @@ export function PriceTracker({
         t.points.map((p) => p.low),
         money,
       );
+  const book = () =>
+    selected ? onBook(selected.source, selected.perPerson) : onBook(guess?.source ?? "", estimate);
 
   return (
     <section
       aria-labelledby={`${ids}-h`}
       className="mt-3 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 rounded-[26px] border border-accent/20 bg-gradient-to-b from-accent-soft/70 via-transparent to-transparent p-3 sm:p-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-grad shadow-float">
-            <Radar size={19} aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h4 id={`${ids}-h`} className="font-semibold leading-tight">
-              Price tracker
-            </h4>
-            <p className="truncate text-caption text-muted">
-              {leg.from.name} → {leg.to.name} · {noun}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {deviceOnly && (
-        <p role="status" className="flex items-start gap-2 rounded-xl bg-accent/10 px-3 py-2 text-label">
-          <Smartphone size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
-          Fares and alerts you log are saved on this device for now, so only you see them here.
-        </p>
-      )}
-      <p className="px-1 text-caption text-muted">{NOTE}</p>
-      {d.hit && d.target && (
-        <p className="flex items-center gap-2 rounded-xl bg-good/15 px-3 py-2.5 text-label font-medium text-good">
-          <BellRing size={16} aria-hidden="true" className="shrink-0" />
-          Price alert: {money(d.hit.perPerson)} on {d.hit.source} is under your {money(d.target.perPerson)}{" "}
-          target.
-        </p>
-      )}
+      <TrackerHeader headingId={`${ids}-h`} from={leg.from.name} to={leg.to.name} noun={noun} />
+      <TrackerNotices deviceOnly={deviceOnly} deals={d} money={money} />
 
       <StatCards stats={stats} money={money} />
 
@@ -246,9 +232,7 @@ export function PriceTracker({
           onTab={setTab}
           guess={guess}
           href={selected ? bookHref(selected) : null}
-          onBook={() =>
-            selected ? onBook(selected.source, selected.perPerson) : onBook(guess?.source ?? "", estimate)
-          }
+          onBook={book}
           now={now}
           money={money}
           alertPane={
@@ -256,12 +240,12 @@ export function PriceTracker({
               id={`${ids}-target`}
               title={d.target ? `Alert set under ${money(d.target.perPerson)}` : "Price alert"}
               hint="We flag it here for the whole group when any fare drops under this."
-              value={targetText}
-              onChange={setTargetText}
-              onSubmit={saveTarget}
+              value={forms.targetText}
+              onChange={forms.setTargetText}
+              onSubmit={forms.saveTarget}
               action={d.target ? "Change alert" : "Set alert"}
               symbol={symbol}
-              disabled={busy !== null}
+              disabled={forms.busy !== null}
             />
           }
           logPane={
@@ -269,12 +253,12 @@ export function PriceTracker({
               id={`${ids}-seen`}
               title="Log a fare you saw"
               hint="Shared with everyone on the trip, so the group tracks one price."
-              value={seen}
-              onChange={setSeen}
-              onSubmit={saveSeen}
+              value={forms.seen}
+              onChange={forms.setSeen}
+              onSubmit={forms.saveSeen}
               action="Save fare"
               symbol={symbol}
-              disabled={busy !== null}
+              disabled={forms.busy !== null}
             >
               <label className="sr-only" htmlFor={`${ids}-site`}>
                 Site
@@ -282,8 +266,8 @@ export function PriceTracker({
               <select
                 id={`${ids}-site`}
                 className={`${input} w-auto min-w-[8.5rem] flex-none pr-8`}
-                value={site}
-                onChange={(e) => setSite(e.target.value)}
+                value={forms.site}
+                onChange={(e) => forms.setSite(e.target.value)}
               >
                 {siteNames.map((l) => (
                   <option key={l}>{l}</option>

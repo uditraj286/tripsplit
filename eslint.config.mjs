@@ -17,6 +17,8 @@ const config = [
     rules: {
       "max-lines": ["error", { max: 500, skipBlankLines: true, skipComments: true }],
       "max-depth": ["error", 4],
+      // Cyclomatic complexity (every branch, `?.` and `??` counts); SonarJS cognitive complexity ≤ 15 is the stricter readability gate.
+      complexity: ["error", 25],
       // Functions take at most 7 positional parameters; more becomes an options object.
       "max-params": ["error", 7],
       // `== null` is the one allowed loose check: it means "null or undefined".

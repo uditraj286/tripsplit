@@ -40,53 +40,58 @@ function perPersonInputs(s: Expense["split"]): Record<string, string> {
   return out;
 }
 
+/** Editing: the form starts from the saved expense exactly as stored. */
+function fromExisting(existing: Expense): FormState {
+  const s = existing.split;
+  return {
+    amountText: toInput(existing.amount),
+    currency: existing.currency,
+    rateText: String(existing.fxRate),
+    title: existing.title,
+    category: existing.category,
+    occurredAt: existing.occurredAt,
+    paidBy: existing.paidBy,
+    participants: s.participants,
+    participantsTouched: true,
+    splitType: s.type,
+    perPerson: perPersonInputs(s),
+    fixed: existing.fixed,
+    stopId: existing.stopId,
+    note: existing.note,
+  };
+}
+
+/** Adding: start from a draft (typed text, a receipt, a booking) or from sensible defaults. */
+function fromSeed(b: TripBundle, meUid: string, seed: ExpenseDraftSeed = {}): FormState {
+  const occurredAt = seed.occurredAt ?? Date.now();
+  const payerKnown = seed.paidBy !== undefined && b.members.some((m) => m.uid === seed.paidBy);
+  const seeded = Boolean(seed.participants?.length);
+  return {
+    amountText: seed.amount ? toInput(seed.amount) : "",
+    currency: seed.currency ?? b.trip.currency,
+    rateText: "1",
+    title: seed.title ?? "",
+    category: seed.category ?? "food",
+    occurredAt,
+    paidBy: payerKnown && seed.paidBy ? seed.paidBy : meUid,
+    participants:
+      seeded && seed.participants ? seed.participants : defaultParticipants(b.members, occurredAt),
+    participantsTouched: seeded,
+    splitType: "equal",
+    perPerson: {},
+    fixed: seed.fixed ?? false,
+    stopId: seed.stopId ?? null,
+    note: seed.note ?? "",
+  };
+}
+
 function initialState(
   b: TripBundle,
   meUid: string,
   seed: ExpenseDraftSeed | undefined,
   existing: Expense | undefined,
 ): FormState {
-  if (existing) {
-    const s = existing.split;
-    const perPerson = perPersonInputs(s);
-    return {
-      amountText: toInput(existing.amount),
-      currency: existing.currency,
-      rateText: String(existing.fxRate),
-      title: existing.title,
-      category: existing.category,
-      occurredAt: existing.occurredAt,
-      paidBy: existing.paidBy,
-      participants: s.participants,
-      participantsTouched: true,
-      splitType: s.type,
-      perPerson,
-      fixed: existing.fixed,
-      stopId: existing.stopId,
-      note: existing.note,
-    };
-  }
-  const occurredAt = seed?.occurredAt ?? Date.now();
-  const paidBy = seed?.paidBy && b.members.some((m) => m.uid === seed.paidBy) ? seed.paidBy : meUid;
-  const participants = seed?.participants?.length
-    ? seed.participants
-    : defaultParticipants(b.members, occurredAt);
-  return {
-    amountText: seed?.amount ? toInput(seed.amount) : "",
-    currency: seed?.currency ?? b.trip.currency,
-    rateText: "1",
-    title: seed?.title ?? "",
-    category: seed?.category ?? "food",
-    occurredAt,
-    paidBy,
-    participants,
-    participantsTouched: Boolean(seed?.participants?.length),
-    splitType: "equal",
-    perPerson: {},
-    fixed: seed?.fixed ?? false,
-    stopId: seed?.stopId ?? null,
-    note: seed?.note ?? "",
-  };
+  return existing ? fromExisting(existing) : fromSeed(b, meUid, seed);
 }
 
 /** Turn the per-person text inputs into a typed split. */

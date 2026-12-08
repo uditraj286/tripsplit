@@ -134,44 +134,47 @@ function statusAround(i: number, current: number, label: "here" | "next"): StopS
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+type Headline = { title: string; detail: string };
+type Fmt = (ms: number) => string;
+type Phase<P extends FamilyNow["phase"]> = Extract<FamilyNow, { phase: P }>;
+
+const route = (v: FamilyView) => `${v.origin} → ${v.destination}`;
+
+/** Between two stops: where they left from and roughly when they arrive. */
+function describeMoving(v: FamilyView, at: Phase<"moving">, fmt: Fmt): Headline {
+  const from = v.stops[at.from];
+  const to = v.stops[at.to];
+  const left =
+    from?.departAt != null ? `Left ${from.name} ${fmt(from.departAt)}` : `Left ${from?.name ?? ""}`;
+  const arrive = to?.arriveAt != null ? `, arriving about ${fmt(to.arriveAt)}` : "";
+  const by = to ? BY_MODE[to.modeIn] : "";
+  return { title: `On the way to ${to?.name ?? v.destination}`, detail: `${left} ${by}${arrive}.` };
+}
+
+/** At a stop: when they leave and for where, or that this is the last stop. */
+function describeAt(v: FamilyView, at: Phase<"at">, fmt: Fmt): Headline {
+  const here = v.stops[at.index];
+  const next = v.stops[at.index + 1];
+  if (!next) return { title: `Reached ${here?.name ?? v.destination}`, detail: "The last stop of the trip." };
+  const leaves = here?.departAt != null ? `Leaves ${fmt(here.departAt)}` : "Next";
+  return { title: `In ${here?.name ?? ""}`, detail: `${leaves} ${BY_MODE[next.modeIn]} for ${next.name}.` };
+}
+
 /** The headline and one supporting line for the family page. `fmt` formats a time in the trip's time zone. */
-export function describeNow(
-  v: FamilyView,
-  at: FamilyNow,
-  fmt: (ms: number) => string,
-): { title: string; detail: string } {
-  const stop = (i: number) => v.stops[i];
+export function describeNow(v: FamilyView, at: FamilyNow, fmt: Fmt): Headline {
   switch (at.phase) {
     case "before":
       return {
         title: at.startsIn > 0 ? `Trip starts in ${plural(at.startsIn, "day", "days")}` : "Trip starts today",
-        detail: `${v.origin} → ${v.destination}`,
+        detail: route(v),
       };
     case "during":
-      return { title: `On the trip: day ${at.day} of ${at.days}`, detail: `${v.origin} → ${v.destination}` };
+      return { title: `On the trip: day ${at.day} of ${at.days}`, detail: route(v) };
     case "after":
-      return { title: "Trip finished", detail: `${v.origin} → ${v.destination}` };
-    case "moving": {
-      const from = stop(at.from);
-      const to = stop(at.to);
-      const left =
-        from?.departAt != null ? `Left ${from.name} ${fmt(from.departAt)}` : `Left ${from?.name ?? ""}`;
-      const arrive = to?.arriveAt != null ? `, arriving about ${fmt(to.arriveAt)}` : "";
-      return {
-        title: `On the way to ${to?.name ?? v.destination}`,
-        detail: `${left} ${to ? BY_MODE[to.modeIn] : ""}${arrive}.`,
-      };
-    }
-    case "at": {
-      const here = stop(at.index);
-      const next = stop(at.index + 1);
-      if (!next)
-        return { title: `Reached ${here?.name ?? v.destination}`, detail: "The last stop of the trip." };
-      const leaves = here?.departAt != null ? `Leaves ${fmt(here.departAt)}` : "Next";
-      return {
-        title: `In ${here?.name ?? ""}`,
-        detail: `${leaves} ${BY_MODE[next.modeIn]} for ${next.name}.`,
-      };
-    }
+      return { title: "Trip finished", detail: route(v) };
+    case "moving":
+      return describeMoving(v, at, fmt);
+    case "at":
+      return describeAt(v, at, fmt);
   }
 }

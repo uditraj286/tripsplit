@@ -1,6 +1,7 @@
 /** Pure deal logic for the price tracker: verdicts, fresh best fares, and the headline numbers. */
 
-import type { PriceObs, PriceTarget } from "@/lib/domain/types";
+import type { PriceObs, PriceTarget, TravelMode } from "@/lib/domain/types";
+import type { BookingSource } from "@/lib/booking";
 import {
   bandFor,
   bestNow,
@@ -53,7 +54,7 @@ export function legDeals(
   };
 }
 
-type Deals = ReturnType<typeof legDeals>;
+export type Deals = ReturnType<typeof legDeals>;
 
 /** The three headline numbers: best fare against the usual, the usual against our estimate, and the group total. */
 export function buildStats(
@@ -112,3 +113,26 @@ export function estimateStats(g: Guess, people: number, money: (v: number) => st
     },
   ];
 }
+
+const isMapLink = (label: string) => /maps/i.test(label);
+
+/** Sites a fare can be logged against. Road legs are priced on the cab apps, not on the map link. */
+export function siteNamesFor(mode: TravelMode, sites: readonly BookingSource[]): string[] {
+  if (mode === "car" || mode === "bike") return ["Uber", "Ola", "Rapido", "Other"];
+  return [...sites.map((s) => s.label).filter((l) => !isMapLink(l)), "Other"];
+}
+
+/** Until a real fare arrives, every booking site shows our own range, clearly marked as an estimate. */
+export function estimateGuesses(d: Deals, sites: readonly BookingSource[], estimate: number | null): Guess[] {
+  if (d.ranked.length > 0 || !d.band || !estimate) return [];
+  const { low, high } = d.band;
+  return sites
+    .filter((x) => !isMapLink(x.label))
+    .map((x) => ({ source: x.label, href: x.href, low, high, mid: estimate }));
+}
+
+/** The entry for a site name, ignoring case. */
+export const bySource = <T extends { source: string }>(
+  list: readonly T[],
+  name: string | null,
+): T | undefined => (name ? list.find((o) => o.source.toLowerCase() === name.toLowerCase()) : undefined);

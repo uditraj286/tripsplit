@@ -77,7 +77,7 @@ map, compare ways to travel) → **Ask TripSplit** ("Who owes the most?").
 | Code quality                | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`src/lib/data/repo.ts`](src/lib/data/repo.ts), [`docs/adr`](docs/adr)                                    | Strict TypeScript, ESLint + SonarJS, Prettier, all enforced in [CI](.github/workflows/ci.yml)                                                                       |
 | Security                    | [`SECURITY.md`](SECURITY.md) (threat model), [`src/proxy.ts`](src/proxy.ts), [`src/lib/security`](src/lib/security), [`firestore.rules`](firestore.rules) | [`security.test.ts`](tests/unit/security.test.ts), [`apiRoutes.test.ts`](tests/unit/apiRoutes.test.ts), gitleaks + audit + CodeQL in CI                             |
 | Efficiency                  | [Architecture](#architecture): pure in-memory engine, live snapshots instead of polling, cached API answers, map and charts loaded on demand              | AI calls have deadlines and rule fallbacks: [`keyFailover.test.ts`](tests/unit/keyFailover.test.ts), [`tokenSaving.test.ts`](tests/unit/tokenSaving.test.ts)        |
-| Testing                     | [`docs/TESTING.md`](docs/TESTING.md), [Quality at a glance](#quality-at-a-glance)                                                                         | 323 unit/component/API tests + 15 browser journeys; coverage gate fails CI                                                                                          |
+| Testing                     | [`docs/TESTING.md`](docs/TESTING.md), [Quality at a glance](#quality-at-a-glance)                                                                         | 338 unit/component/API tests + 17 browser journeys; coverage gate fails CI                                                                                          |
 | Accessibility               | [`ACCESSIBILITY.md`](ACCESSIBILITY.md)                                                                                                                    | axe in both themes and a keyboard-only journey: [`journeys.spec.ts`](tests/e2e/journeys.spec.ts), [`pages.spec.ts`](tests/e2e/pages.spec.ts)                        |
 
 ---
@@ -515,22 +515,22 @@ Everything below works on the deployed site.
 ## Testing
 
 ```bash
-npm test            # 323 unit, component and API tests
-npm run test:e2e    # 15 browser journeys + axe accessibility checks
+npm test            # 338 unit, component and API tests
+npm run test:e2e    # 17 browser journeys + axe accessibility checks
 npm run check       # lint + types + formatting + coverage gate, as CI runs it
 ```
 
 ### Quality at a glance
 
-| Measure                       | Now                                                         | CI fails below            |
-| ----------------------------- | ----------------------------------------------------------- | ------------------------- |
-| Unit, component and API tests | 323 passing                                                 | any failure               |
-| Logic coverage                | 97% lines · 96% statements · 96% functions · 87% branches   | 95 / 94 / 94 / 84         |
-| Money engine coverage         | 100% lines · 100% functions                                 | 99 / 99 / 100 / 92        |
-| React component coverage      | 71% lines (every trip screen rendered in jsdom)             | 70 / 68 / 62 / 59         |
-| Browser journeys              | 15 Playwright journeys, incl. a keyboard-only one           | any failure               |
-| Accessibility                 | axe WCAG 2.2 AA on every tested page, light and dark themes | any violation             |
-| Secrets and dependencies      | gitleaks full-history scan · `npm audit` 0 vulnerabilities  | any leak or high advisory |
+| Measure                       | Now                                                           | CI fails below            |
+| ----------------------------- | ------------------------------------------------------------- | ------------------------- |
+| Unit, component and API tests | 338 passing                                                   | any failure               |
+| Logic coverage                | 97% lines · 96% statements · 96% functions · 87% branches     | 95 / 94 / 94 / 84         |
+| Money engine coverage         | 100% lines · 100% functions                                   | 99 / 99 / 100 / 92        |
+| React component coverage      | 71% lines (every trip screen rendered in jsdom)               | 70 / 68 / 62 / 59         |
+| Browser journeys              | 17 Playwright journeys, incl. keyboard-only and 320 px reflow | any failure               |
+| Accessibility                 | axe WCAG 2.2 AA on every tested page, light and dark themes   | any violation             |
+| Secrets and dependencies      | gitleaks full-history scan · `npm audit` 0 vulnerabilities    | any leak or high advisory |
 
 ### Judging criteria → evidence
 
@@ -552,7 +552,7 @@ Each rule below fails `npm run check` and CI, so code that breaks it cannot be m
 | Standard              | Rule                                                                                                                                      | Enforced in                              |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
 | Strict TypeScript     | `strict`, `noUncheckedIndexedAccess`, `noImplicitReturns`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, no `any` | [`tsconfig.json`](tsconfig.json), ESLint |
-| Readable functions    | SonarJS cognitive complexity ≤ 15, nesting depth ≤ 4, ≤ 7 parameters, no nested ternaries                                                 | [`eslint.config.mjs`](eslint.config.mjs) |
+| Readable functions    | SonarJS cognitive complexity ≤ 15, cyclomatic complexity ≤ 25, nesting depth ≤ 4, ≤ 7 parameters, no nested ternaries                     | [`eslint.config.mjs`](eslint.config.mjs) |
 | Focused modules       | ≤ 500 lines of code per file; screens compose small components, logic lives in pure `lib/` functions                                      | [`eslint.config.mjs`](eslint.config.mjs) |
 | Safe defaults         | `===` only (`== null` is the one allowed loose check), `prefer-const`, no parameter reassignment, type-only imports                       | [`eslint.config.mjs`](eslint.config.mjs) |
 | No hidden exceptions  | No `@ts-ignore` and no hook-dependency suppressions; the only two lint exceptions are documented `data:` image URLs                       | code review, `grep eslint-disable src`   |

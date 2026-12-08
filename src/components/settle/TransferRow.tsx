@@ -4,6 +4,7 @@ import { ArrowRight, QrCode } from "lucide-react";
 import { useState } from "react";
 import QRCode from "qrcode";
 import type { Transfer } from "@/lib/domain/types";
+import type { TripBundle } from "@/lib/domain/types";
 import { useTripCtx } from "@/components/trip/TripContext";
 import { recordPayment } from "@/lib/data/actions";
 import { formatMoney } from "@/lib/engine/money";
@@ -12,31 +13,18 @@ import { Avatar } from "@/components/ui/Avatar";
 import { btn } from "@/components/ui/buttons";
 import { messageOf, useToast } from "@/components/ui/Toast";
 
+type Member = TripBundle["members"][number];
+
 /** One payment in the plan: who pays whom, with UPI / QR and "mark as paid". */
 export function TransferRow({ t, step, of }: { t: Transfer; step?: number; of?: number }) {
   const { bundle, me } = useTripCtx();
-  const toast = useToast();
-  const [qr, setQr] = useState<string | null>(null);
   const from = bundle.members.find((m) => m.uid === t.from);
   const to = bundle.members.find((m) => m.uid === t.to);
-  const cur = bundle.trip.currency;
-  const link =
-    to?.upi && cur === "INR" ? upiLink(to.upi, to.name, t.amount, `${bundle.trip.name} settle-up`) : null;
-  const involved = t.from === me.uid || t.to === me.uid;
-  const tag = involvedTag(t.from === me.uid, t.to === me.uid);
-
-  const markPaid = async () => {
-    try {
-      await recordPayment(bundle, me, t, link ? "upi" : "cash");
-      toast(`Recorded: ${from?.name} paid ${to?.name}`);
-    } catch (err) {
-      toast(messageOf(err), "error");
-    }
-  };
-  const showQr = async () => {
-    if (qr || !link) return setQr(null);
-    setQr(await QRCode.toDataURL(link, { margin: 1, width: 220 }));
-  };
+  const iPay = t.from === me.uid;
+  const iGet = t.to === me.uid;
+  const involved = iPay || iGet;
+  const tag = involvedTag(iPay, iGet);
+  const showStep = Boolean(step && of && of > 1);
 
   return (
     <li
@@ -44,7 +32,7 @@ export function TransferRow({ t, step, of }: { t: Transfer; step?: number; of?: 
     >
       {involved && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-accent" />}
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        {step && of && of > 1 && (
+        {showStep && (
           <span className="text-caption font-medium text-muted">
             Payment {step} of {of}
           </span>
@@ -56,19 +44,58 @@ export function TransferRow({ t, step, of }: { t: Transfer; step?: number; of?: 
         )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {from && <Avatar name={from.name} color={from.color} size={36} label={false} />}
-          <span className="font-medium">{t.from === me.uid ? "You" : from?.name}</span>
-          <span className="inline-flex items-center gap-1 text-label text-muted">
-            {t.from === me.uid ? "pay" : "pays"} <ArrowRight size={14} aria-hidden="true" />
-          </span>
-          {to && <Avatar name={to.name} color={to.color} size={36} label={false} />}
-          <span className="font-medium">{t.to === me.uid ? "you" : to?.name}</span>
-        </div>
-        <p className="text-[1.25rem] font-bold tabular-nums">{formatMoney(t.amount, cur)}</p>
+        <Parties from={from} to={to} iPay={iPay} iGet={iGet} />
+        <p className="text-[1.25rem] font-bold tabular-nums">{formatMoney(t.amount, bundle.trip.currency)}</p>
       </div>
+      <PayActions t={t} from={from} to={to} iPay={iPay} />
+    </li>
+  );
+}
+
+/** "You pay Riya" / "Aman pays you", with avatars. */
+function Parties(props: { from: Member | undefined; to: Member | undefined; iPay: boolean; iGet: boolean }) {
+  const { from, to, iPay, iGet } = props;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {from && <Avatar name={from.name} color={from.color} size={36} label={false} />}
+      <span className="font-medium">{iPay ? "You" : from?.name}</span>
+      <span className="inline-flex items-center gap-1 text-label text-muted">
+        {iPay ? "pay" : "pays"} <ArrowRight size={14} aria-hidden="true" />
+      </span>
+      {to && <Avatar name={to.name} color={to.color} size={36} label={false} />}
+      <span className="font-medium">{iGet ? "you" : to?.name}</span>
+    </div>
+  );
+}
+
+/** UPI deep link and QR (INR, when the payee added a UPI id), and "Mark as paid" for everyone. */
+function PayActions({ t, from, to, iPay }: { t: Transfer; from?: Member; to?: Member; iPay: boolean }) {
+  const { bundle, me } = useTripCtx();
+  const toast = useToast();
+  const [qr, setQr] = useState<string | null>(null);
+  const cur = bundle.trip.currency;
+  const link = upiFor(to, cur, t.amount, `${bundle.trip.name} settle-up`);
+
+  const markPaid = async () => {
+    try {
+      await recordPayment(bundle, me, t, link ? "upi" : "cash");
+      toast(`Recorded: ${from?.name} paid ${to?.name}`);
+    } catch (err) {
+      toast(messageOf(err), "error");
+    }
+  };
+  const showQr = async () => {
+    if (qr || !link) {
+      setQr(null);
+      return;
+    }
+    setQr(await QRCode.toDataURL(link, { margin: 1, width: 220 }));
+  };
+
+  return (
+    <>
       <div className="mt-3 flex flex-wrap gap-2 border-t border-dashed border-line pt-3">
-        {link && t.from === me.uid && (
+        {link && iPay && (
           <a href={link} className={`${btn.accent} !bg-good text-white hover:!bg-good/90 dark:text-black`}>
             Pay with UPI
           </a>
@@ -95,8 +122,18 @@ export function TransferRow({ t, step, of }: { t: Transfer; step?: number; of?: 
           className="mt-3 rounded-2xl bg-white p-2"
         />
       )}
-    </li>
+    </>
   );
+}
+
+/** A UPI link only for rupee trips where the payee added a UPI id. */
+export function upiFor(
+  to: Member | undefined,
+  currency: string,
+  amount: number,
+  note: string,
+): string | null {
+  return to?.upi && currency === "INR" ? upiLink(to.upi, to.name, amount, note) : null;
 }
 
 function involvedTag(iPay: boolean, iGet: boolean): { text: string; tone: string } | null {

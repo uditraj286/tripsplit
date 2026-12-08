@@ -94,3 +94,46 @@ test("axe on home, overview, route and family in both themes", async ({ page }) 
   await expect(page.getByText("Family view · read only")).toBeVisible();
   await audit("family");
 });
+
+test("axe on the whole page for people, assistant and join, in both themes", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await page.waitForURL(/\/t\/[^/]+$/);
+  const trip = page.url();
+  const pages: [string, string, RegExp][] = [
+    ["people", trip + "/people", /people|members/i],
+    ["assistant", trip + "/assistant", /assistant|ask/i],
+    ["join", "/join/ABC234", /join/i],
+  ];
+  for (const [label, url, heading] of pages) {
+    await page.goto(url);
+    await expect(page.getByRole("heading", { name: heading }).first()).toBeVisible();
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+      const result = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect
+        .soft(
+          result.violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+          label + colorScheme,
+        )
+        .toEqual([]);
+    }
+  }
+});
+
+test("content reflows at 320 px wide with no sideways scrolling (WCAG 1.4.10)", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await page.waitForURL(/\/t\/[^/]+$/);
+  const trip = page.url();
+  for (const path of ["", "/expenses", "/balances", "/settle", "/people"]) {
+    await page.goto(trip + path);
+    await expect(page.locator("main")).toBeVisible();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect.soft(overflow, `sideways scroll on ${path || "/"}`).toBeLessThanOrEqual(1);
+  }
+});
