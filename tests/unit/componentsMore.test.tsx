@@ -175,8 +175,8 @@ describe("family page", () => {
     expect(screen.getByText(/read only/)).toBeInTheDocument();
     unmount();
 
-    await repo.publishFamily("tok_123456789012345678901", { ...familyViewOf(b), updatedAt: 1 });
-    render(<FamilyPage token="tok_123456789012345678901" />);
+    await repo.publishFamily("family-link-for-tests", { ...familyViewOf(b), updatedAt: 1 });
+    render(<FamilyPage token="family-link-for-tests" />);
     expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/₹/);
   });
