@@ -60,7 +60,10 @@ test("the assistant answers from trip data, uses live AI for open questions, and
 
     await input.fill("Is it cold at night? Ask for Neha");
     await chat.getByRole("button", { name: "Send message" }).click();
-    await expect(conversation.getByText("Live from Google Search · check before you go")).toBeVisible();
+    // Earlier answers can carry the same source label: check the newest one.
+    await expect(
+      conversation.getByText("Live from Google Search · check before you go").last(),
+    ).toBeVisible();
     await expect.poll(() => chats.length).toBe(1);
     for (const name of ["Neha", "Aman"]) expect(chats[0]).not.toContain(name);
 

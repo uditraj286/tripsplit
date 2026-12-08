@@ -83,6 +83,9 @@ test("one vehicle plays at a time with a steady camera and a working Stop button
   await expect
     .poll(() => train.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBeGreaterThan(0);
+  // The whole train (engine + carriages) shows while it is on its leg. Checked as soon as it appears: on a slow CI
+  // machine the leg can finish before a later check runs.
+  await expect(map.locator('.ts-moving[data-mode="train"]:visible')).toHaveCount(5);
   const start = await train.boundingBox();
   const delhi = map.locator(".ts-stop", { hasText: "Delhi" });
   const departure = await delhi.boundingBox();
@@ -93,7 +96,6 @@ test("one vehicle plays at a time with a steady camera and a working Stop button
       return current && start ? start.y - current.y : 0;
     })
     .toBeGreaterThan(18);
-  await expect(map.locator('.ts-moving[data-mode="train"]:visible')).toHaveCount(5);
   expect(Math.abs(((await delhi.boundingBox())?.y ?? 0) - (departure?.y ?? 0))).toBeGreaterThan(20);
   await expect(front).toHaveCount(1);
 

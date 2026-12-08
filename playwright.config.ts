@@ -5,6 +5,8 @@ export default defineConfig({
   workers: 1,
   testDir: "tests/e2e",
   timeout: 45_000,
+  // CI runners have no GPU, so the WebGL route map runs slower there: allow one retry (and record a trace) on CI.
+  retries: process.env.CI ? 1 : 0,
   use: { baseURL: "http://localhost:3200", trace: "on-first-retry" },
   webServer: {
     command: "npm run build && npx next start -p 3200",
