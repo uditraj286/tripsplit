@@ -1,0 +1,180 @@
+rules_version = '2';
+
+// Shared Firebase project `stadiumos-ai`: StadiumOS rules (unchanged) + AirWise rules (airwise_* collections only).
+// Firestore ORs rules together; the final deny-all keeps every other path closed.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===== StadiumOS rules (unchanged) =====
+    match /stadium_status/{doc}    { allow read: if true;  allow write: if false; }
+    match /crowd_predictions/{doc} { allow read: if true;  allow write: if false; }
+    match /transport/{doc}         { allow read: if true;  allow write: if false; }
+    match /sustainability/{doc}    { allow read: if true;  allow write: if false; }
+    match /ai_reports/{doc}        { allow read: if true;  allow write: if false; }
+    match /notifications/{doc}     { allow read: if true;  allow write: if false; }
+    match /fan_experience/{doc}    { allow read: if true;  allow write: if false; }
+    match /food_waste/{doc}        { allow read: if true;  allow write: if false; }
+    match /emergency_alerts/{doc}  { allow read: if false; allow write: if false; }
+
+    // ===== BEGIN AirWise rules =====
+    function awSignedIn() { return request.auth != null; }
+    function awIsOwner(uid) { return awSignedIn() && request.auth.uid == uid; }
+    function awServerTime() { return request.resource.data.updatedAt == request.time; }
+    function awIsStringList(list, maxSize) { return list is list && list.size() <= maxSize; }
+
+    match /airwise_users/{uid} {
+      allow read, delete: if awIsOwner(uid);
+      allow create, update: if awIsOwner(uid)
+        && request.resource.data.keys().hasOnly(['profile', 'updatedAt'])
+        && request.resource.data.profile is map
+        && request.resource.data.profile.version == 1
+        && request.resource.data.profile.members is list
+        && request.resource.data.profile.members.size() >= 1
+        && request.resource.data.profile.members.size() <= 8
+        && request.resource.data.profile.location.name is string
+        && request.resource.data.profile.location.name.size() <= 80
+        && awServerTime();
+
+      match /days/{date} {
+        allow read, delete: if awIsOwner(uid);
+        allow create, update: if awIsOwner(uid)
+          && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.keys().hasOnly(['date', 'city', 'aqi', 'planIds', 'doneIds', 'plannedExposurePct', 'co2KgDone', 'pm25GDone', 'updatedAt'])
+          && request.resource.data.date == date
+          && request.resource.data.city is string && request.resource.data.city.size() <= 80
+          && request.resource.data.aqi is number && request.resource.data.aqi >= 0 && request.resource.data.aqi <= 1000
+          && awIsStringList(request.resource.data.planIds, 11)
+          && awIsStringList(request.resource.data.doneIds, 11)
+          && request.resource.data.plannedExposurePct is number
+          && request.resource.data.co2KgDone is number && request.resource.data.co2KgDone >= 0 && request.resource.data.co2KgDone <= 100
+          && request.resource.data.pm25GDone is number && request.resource.data.pm25GDone >= 0 && request.resource.data.pm25GDone <= 100
+          && awServerTime();
+      }
+    }
+
+    match /airwise_pledges/{uid} {
+      allow read: if awSignedIn();
+      allow delete: if awIsOwner(uid);
+      allow create, update: if awIsOwner(uid)
+        && request.resource.data.keys().hasOnly(['city', 'actions', 'co2KgWeek', 'updatedAt'])
+        && request.resource.data.city is string
+        && request.resource.data.city.size() > 0 && request.resource.data.city.size() <= 60
+        && awIsStringList(request.resource.data.actions, 11)
+        && request.resource.data.co2KgWeek is number
+        && request.resource.data.co2KgWeek >= 0 && request.resource.data.co2KgWeek <= 500
+        && awServerTime();
+    }
+    // ===== END AirWise rules =====
+
+    // ===== BEGIN TripSplit rules =====
+    // Owner-free model: a trip is readable by its members. Admins manage settings, members, close/reopen.
+    // Money fields must be integers in bounds; closed trips accept settle-up payments only. Deny by default.
+    function tsSignedIn() { return request.auth != null; }
+    function tsTrip(tripId) { return /databases/$(database)/documents/tripsplit_trips/$(tripId); }
+    function tsMemberDoc(tripId, uid) { return /databases/$(database)/documents/tripsplit_trips/$(tripId)/members/$(uid); }
+    function tsIsMember(tripId) { return tsSignedIn() && exists(tsMemberDoc(tripId, request.auth.uid)); }
+    function tsIsAdmin(tripId) { return tsIsMember(tripId) && get(tsMemberDoc(tripId, request.auth.uid)).data.role == 'admin'; }
+    function tsIsAdminAfter(tripId) {
+      return tsSignedIn() && existsAfter(tsMemberDoc(tripId, request.auth.uid))
+        && getAfter(tsMemberDoc(tripId, request.auth.uid)).data.role == 'admin';
+    }
+    function tsOpen(tripId) { return get(tsTrip(tripId)).data.status == 'open'; }
+    function tsMoney(v) { return v is int && v >= 0 && v <= 1000000000; }
+    function tsStr(v, max) { return v is string && v.size() <= max; }
+    function tsIsPerson(tripId, uid) { return exists(tsMemberDoc(tripId, uid)); }
+
+    match /tripsplit_invites/{code} {
+      // Knowing the code is the capability: single gets only, never listing.
+      allow get: if tsSignedIn();
+      allow create: if tsSignedIn() && request.resource.data.keys().hasOnly(['tripId'])
+        && getAfter(tsTrip(request.resource.data.tripId)).data.createdBy == request.auth.uid
+        && getAfter(tsTrip(request.resource.data.tripId)).data.joinCode == code;
+    }
+
+    match /tripsplit_trips/{tripId} {
+      allow get: if tsIsMember(tripId);
+      allow list: if tsSignedIn() && request.auth.uid in resource.data.memberIds;
+      allow create: if tsSignedIn()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.memberIds.hasAll([request.auth.uid])
+        && request.resource.data.status == 'open'
+        && request.resource.data.joinCode is string && request.resource.data.joinCode.matches('^[A-Z2-9]{6}$')
+        && tsStr(request.resource.data.name, 60);
+      // Admins edit settings and close/reopen; the revision must move forward by exactly one.
+      allow update: if (tsIsAdmin(tripId)
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['name', 'origin', 'destination', 'startDate', 'endDate', 'budgets', 'status', 'closedAt', 'rev', 'memberIds'])
+          && request.resource.data.rev == resource.data.rev + 1)
+        // Anyone joining adds only themselves, and only with a member doc that carries the right join code.
+        || (tsSignedIn()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds'])
+          && request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()) == [request.auth.uid].toSet()
+          && getAfter(tsMemberDoc(tripId, request.auth.uid)).data.joinCode == resource.data.joinCode)
+        // An admin adding an account-holder updates the list too.
+        || (tsIsAdmin(tripId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds']));
+      allow delete: if false;
+
+      match /members/{uid} {
+        allow read: if tsIsMember(tripId);
+        allow create: if tsSignedIn() && request.resource.data.uid == uid && tsStr(request.resource.data.name, 40) && (
+          // The creator becomes the first admin while creating the trip.
+          (uid == request.auth.uid && getAfter(tsTrip(tripId)).data.createdBy == request.auth.uid && request.resource.data.role == 'admin')
+          // Joining with the trip's code: always as a plain member.
+          || (uid == request.auth.uid && request.resource.data.role == 'member' && request.resource.data.joinCode == get(tsTrip(tripId)).data.joinCode)
+          // Admins add guests (people without the app) and others.
+          || tsIsAdminAfter(tripId));
+        // People edit their own name and UPI id; admins edit anything (roles, joined/left times).
+        allow update: if tsIsAdmin(tripId)
+          || (uid == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'upi']));
+        allow delete: if false;
+      }
+
+      match /stops/{stopId} {
+        allow read: if tsIsMember(tripId);
+        allow create: if (tsIsMember(tripId) || tsIsAdminAfter(tripId)) && request.resource.data.id == stopId
+          && tsStr(request.resource.data.name, 80) && request.resource.data.rev == 0;
+        allow update: if tsIsMember(tripId) && tsOpen(tripId) && request.resource.data.id == stopId
+          && request.resource.data.rev == resource.data.rev + 1 && tsStr(request.resource.data.name, 80);
+        allow delete: if tsIsMember(tripId) && tsOpen(tripId);
+      }
+
+      match /expenses/{expenseId} {
+        allow read: if tsIsMember(tripId);
+        allow create: if (tsIsMember(tripId) || tsIsAdminAfter(tripId)) && request.resource.data.id == expenseId
+          && tsMoney(request.resource.data.amount) && tsMoney(request.resource.data.baseAmount)
+          && request.resource.data.category in ['stay', 'food', 'transport', 'activities', 'shopping', 'other']
+          && tsStr(request.resource.data.title, 80)
+          && request.resource.data.rev == 0
+          // Only admins may charge someone who wasn't on the trip at the time.
+          && (request.resource.data.adminIncluded.size() == 0 || tsIsAdmin(tripId) || tsIsAdminAfter(tripId))
+          && (existsAfter(tsTrip(tripId)) && getAfter(tsTrip(tripId)).data.status == 'open');
+        allow update: if tsIsMember(tripId) && tsOpen(tripId) && request.resource.data.id == expenseId
+          && tsMoney(request.resource.data.amount) && tsMoney(request.resource.data.baseAmount)
+          && request.resource.data.rev == resource.data.rev + 1
+          && request.resource.data.createdBy == resource.data.createdBy
+          && tsIsPerson(tripId, request.resource.data.paidBy)
+          && (request.resource.data.adminIncluded.size() == 0 || tsIsAdmin(tripId));
+        allow delete: if tsIsMember(tripId) && tsOpen(tripId);
+      }
+
+      match /payments/{paymentId} {
+        allow read: if tsIsMember(tripId);
+        allow create: if (tsIsMember(tripId) || tsIsAdminAfter(tripId)) && request.resource.data.id == paymentId
+          && tsMoney(request.resource.data.amount) && request.resource.data.amount > 0
+          && request.resource.data.createdBy == request.auth.uid;
+        allow delete: if tsIsMember(tripId);
+        allow update: if false;
+      }
+
+      match /activity/{activityId} {
+        allow read: if tsIsMember(tripId);
+        allow create: if (tsIsMember(tripId) || tsIsAdminAfter(tripId)) && tsStr(request.resource.data.text, 200)
+          && (request.resource.data.actor == request.auth.uid || tsIsAdminAfter(tripId));
+        allow update, delete: if false;
+      }
+    }
+    // ===== END TripSplit rules =====
+
+    // ===== Deny everything else =====
+    match /{document=**} { allow read, write: if false; }
+  }
+}

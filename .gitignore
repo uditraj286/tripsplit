@@ -1,0 +1,22 @@
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+.env
+.env.local
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+.claude/
+playwright/.cache/
+
+out/
+
+
+# Full-size generated originals (optimised copies live in public/img)
+/assets-src/
+
+# Design reference screenshots (third-party, not shipped)
+/references/
