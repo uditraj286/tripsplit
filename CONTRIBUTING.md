@@ -30,7 +30,7 @@ CI runs the same steps plus a full-history secret scan and a dependency audit.
 - New UI needs accessible names, keyboard support and both themes; add or extend an axe check.
 - Tests live in `tests/unit` (Vitest) and `tests/e2e` (Playwright). See [`docs/TESTING.md`](docs/TESTING.md).
 - Keep to the enforced limits (see [Code quality standards](README.md#code-quality-standards-enforced-not-aspirational)):
-  files under 500 lines, cognitive complexity ≤ 15, no `eslint-disable` for hook dependencies. When a limit
+  files under 500 lines, cognitive complexity ≤ 15, cyclomatic complexity ≤ 25, no `eslint-disable` for hook dependencies. When a limit
   bites, split the module rather than suppressing the rule.
 - Commit messages: a short imperative subject, then why the change was needed.
 

@@ -250,18 +250,18 @@ When the admin closes the trip, expenses lock and everyone sees:
 
 ## Tech stack
 
-| Area       | Choice                                                                                        |
-| ---------- | --------------------------------------------------------------------------------------------- |
-| Framework  | Next.js 16 (App Router, Turbopack), React 19                                                  |
-| Language   | TypeScript, strict mode with `noUncheckedIndexedAccess`                                       |
-| Styling    | Tailwind CSS 3.4 with CSS design tokens, lucide-react icons                                   |
-| Database   | Firebase Firestore (live listeners, offline cache) and Firebase Auth (guest or Google)        |
-| Validation | zod 4 on every boundary: Firestore reads, API bodies, upstream responses, local storage       |
-| AI         | Gemini (`@google/genai`) for the chat, Groq for the rest; server-side only, local fallbacks   |
-| Map        | MapLibre GL (globe, satellite imagery, 3D terrain); optional Google Photorealistic 3D Tiles   |
-| Tests      | Vitest (unit, property-style engine tests), Playwright + axe-core (end-to-end, accessibility) |
-| Quality    | ESLint with SonarJS (cognitive complexity ≤ 15), Prettier, React Compiler lint rules          |
-| Deploy     | Vercel (a `Dockerfile` for Cloud Run is included too)                                         |
+| Area       | Choice                                                                                                |
+| ---------- | ----------------------------------------------------------------------------------------------------- |
+| Framework  | Next.js 16 (App Router, Turbopack), React 19                                                          |
+| Language   | TypeScript, strict mode with `noUncheckedIndexedAccess`                                               |
+| Styling    | Tailwind CSS 3.4 with CSS design tokens, lucide-react icons                                           |
+| Database   | Firebase Firestore (live listeners, offline cache) and Firebase Auth (guest or Google)                |
+| Validation | zod 4 on every boundary: Firestore reads, API bodies, upstream responses, local storage               |
+| AI         | Gemini (`@google/genai`) for the chat, Groq for the rest; server-side only, local fallbacks           |
+| Map        | MapLibre GL (globe, satellite imagery, 3D terrain); optional Google Photorealistic 3D Tiles           |
+| Tests      | Vitest (unit, property-style engine tests), Playwright + axe-core (end-to-end, accessibility)         |
+| Quality    | ESLint with SonarJS (cognitive complexity ≤ 15, cyclomatic ≤ 25), Prettier, React Compiler lint rules |
+| Deploy     | Vercel (a `Dockerfile` for Cloud Run is included too)                                                 |
 
 ---
 
