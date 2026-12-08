@@ -11,11 +11,15 @@ export default defineConfig({
     include: ["tests/unit/**/*.test.{ts,tsx}"],
     coverage: {
       provider: "v8",
-      // The unit-coverage gate covers the logic: money engine, AI, security, data layer, helpers and every API
-      // route. React components are covered by the Playwright journeys and axe scans (tests/e2e), which drive
-      // them in a real browser; jsdom tests of canvas maps and charts would prove little. See docs/TESTING.md.
-      include: ["src/lib/**/*.{ts,tsx}", "src/app/api/**/*.ts", "src/proxy.ts"],
+      // Logic (money engine, AI, security, data, API routes) and the React components. Only code that needs a GPU
+      // or real browser geometry is left to the Playwright journeys.
+      include: ["src/lib/**/*.{ts,tsx}", "src/app/api/**/*.ts", "src/proxy.ts", "src/components/**/*.tsx"],
       exclude: [
+        // WebGL and map overlays require browser layout and a graphics context.
+        "src/components/route/map/**",
+        "src/components/route/RouteMap.tsx",
+        // Pure SVG charts rely on browser geometry and are exercised on the dashboard.
+        "src/components/charts/**",
         // Types only.
         "src/lib/domain/types.ts",
         // Firebase browser-SDK adapters: need a live Firebase project, so they are exercised end to end.
@@ -25,12 +29,16 @@ export default defineConfig({
         "src/lib/data/index.ts",
       ],
       reporter: ["text-summary", "json-summary", "html"],
-      // Set just under the measured numbers (97 / 95 / 96 / 86), so any untested change fails CI.
+      // Each gate sits just under the measured numbers, so any untested change fails CI (docs/TESTING.md).
       thresholds: {
-        lines: 95,
-        statements: 94,
-        functions: 94,
-        branches: 84,
+        "{src/lib/**,src/app/api/**,src/proxy.ts}": {
+          lines: 95,
+          statements: 94,
+          functions: 94,
+          branches: 84,
+        },
+        // Screens and controls rendered in jsdom (tests/unit/screens, components*); journeys cover the rest in e2e.
+        "src/components/**": { lines: 70, statements: 68, functions: 62, branches: 59 },
         "src/lib/engine/**": { lines: 99, functions: 100, branches: 92, statements: 99 },
         "src/lib/security/**": { lines: 95, functions: 100, branches: 85, statements: 95 },
         "src/app/api/**": { lines: 95, functions: 100, branches: 85, statements: 95 },

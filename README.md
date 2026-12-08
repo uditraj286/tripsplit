@@ -407,21 +407,35 @@ Everything below works on the deployed site.
 ## Testing
 
 ```bash
-npm test            # unit tests
-npm run test:e2e    # end-to-end + axe accessibility checks
+npm test            # 323 unit, component and API tests
+npm run test:e2e    # 15 browser journeys + axe accessibility checks
+npm run check       # lint + types + formatting + coverage gate, as CI runs it
 ```
 
-- **Engine:** splitting, rounding, eligibility, balances, settlement, FX and route ordering, including the problem
-  statement's sample scenario as a golden test.
-- **AI:** fallbacks when the AI fails or is missing, schema validation of model output, and a check that
-  travelers' names are never sent.
-- **Data and API:** every trip action against the real local store, and every API route called directly (bad
-  input, wrong origin, oversized body, missing sign-in, rate limit, fallbacks).
-- **Security:** nonce CSP, rate limiter, body caps and token checks.
-- **End to end:** the assistant, receipt scanning, expenses to settle-up, prices, family link and sign-in, with axe
-  accessibility checks in both themes.
-- **Coverage gate:** 277 unit tests; logic at 97% lines and 86% branches, the money engine at 100% lines. CI fails
-  below the gate. Details in [docs/TESTING.md](docs/TESTING.md).
+### Quality at a glance
+
+| Measure                       | Now                                                         | CI fails below            |
+| ----------------------------- | ----------------------------------------------------------- | ------------------------- |
+| Unit, component and API tests | 323 passing                                                 | any failure               |
+| Logic coverage                | 97% lines · 96% statements · 96% functions · 87% branches   | 95 / 94 / 94 / 84         |
+| Money engine coverage         | 100% lines · 100% functions                                 | 99 / 99 / 100 / 92        |
+| React component coverage      | 71% lines (every trip screen rendered in jsdom)             | 70 / 68 / 62 / 59         |
+| Browser journeys              | 15 Playwright journeys, incl. a keyboard-only one           | any failure               |
+| Accessibility                 | axe WCAG 2.2 AA on every tested page, light and dark themes | any violation             |
+| Secrets and dependencies      | gitleaks full-history scan · `npm audit` 0 vulnerabilities  | any leak or high advisory |
+
+### Judging criteria → evidence
+
+| Criterion                   | Where to look                                                                                                                                                                                                                                                                            |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Problem statement alignment | The statement's Rajasthan trip is a golden test with exact totals ([`scenario.test.ts`](tests/unit/scenario.test.ts)) and a browser journey ([`journeys.spec.ts`](tests/e2e/journeys.spec.ts)); late joiners, fewest payments, FX and route order in [`src/lib/engine`](src/lib/engine). |
+| Code quality                | Strict TypeScript, zod at every boundary, ESLint + SonarJS, Prettier; storage behind one `TripRepo` port with local and Firestore adapters ([`repo.ts`](src/lib/data/repo.ts)); decisions in [`docs/adr`](docs/adr).                                                                     |
+| Security                    | Per-request nonce CSP ([`proxy.ts`](src/proxy.ts)), rate limits, body caps, same-origin and token checks ([`src/lib/security`](src/lib/security)), member-only Firestore rules, keys server-side only; tested in [`security.test.ts`](tests/unit/security.test.ts).                      |
+| Efficiency                  | Pure engine recomputes in memory; API responses cached and AI calls de-duplicated; map and charts loaded on demand; AI falls back to rules so nothing waits on a model.                                                                                                                  |
+| Testing                     | Pyramid of engine, data, API, component and browser tests with an enforced coverage gate: [`docs/TESTING.md`](docs/TESTING.md).                                                                                                                                                          |
+| Accessibility               | Keyboard-only journey, axe on every tested page in both themes, labelled charts, reduced-motion support ([`journeys.spec.ts`](tests/e2e/journeys.spec.ts), [`pages.spec.ts`](tests/e2e/pages.spec.ts)).                                                                                  |
+
+Details, exclusions and the bugs the tests found are in [docs/TESTING.md](docs/TESTING.md).
 
 ---
 
