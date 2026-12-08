@@ -4,7 +4,9 @@
 
 Built solo for the **GDG IIT Patna × Hack2Skill PromptWars** hackathon (TripSplit problem statement).
 
-- **Live app:** _add the deployed URL here_
+- **Live app:** https://tripsplit-peach.vercel.app
+- **Code:** https://github.com/uditraj286/tripsplit
+- **Built by:** Udit Raj, with Claude (Anthropic) as an AI pair programmer
 - **Try it in one tap:** open the live app and press **Try the demo**. It creates a pre-filled Rajasthan trip
   (Delhi → Jaipur → Ajmer → Pushkar → Udaipur) with four travelers, a late joiner, expenses and a settlement plan.
 
