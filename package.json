@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "license": "MIT",
-  "description": "TripSplit — plan multi-stop group trips together, track shared expenses with late joiners, and settle up in the fewest payments.",
+  "description": "TripSplit \u2014 plan multi-stop group trips together, track shared expenses with late joiners, and settle up in the fewest payments.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -65,5 +65,10 @@
     "tailwindcss": "^3.4.19",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@grpc/grpc-js": "^1.14.7",
+    "image-size": "^2.3.0",
+    "fflate": "~0.7.5"
   }
 }

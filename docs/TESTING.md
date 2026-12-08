@@ -1,0 +1,47 @@
+# Testing
+
+Every push runs the same pipeline in CI (`.github/workflows/ci.yml`): secret scan (gitleaks, full history) → lint
+(ESLint + SonarJS) → type check → formatting → unit tests with a coverage gate → dependency audit → production build
+with Playwright end-to-end and axe accessibility tests.
+
+```bash
+npm run test:coverage   # 277 unit and integration tests, with the coverage gate
+npm run test:e2e        # 12 browser journeys + axe (WCAG 2.2 AA), light and dark themes
+npm run check           # lint + types + formatting + coverage, as CI runs it
+```
+
+## What is tested where
+
+| Layer                | What                                                                                                      | Tool                  |
+| -------------------- | --------------------------------------------------------------------------------------------------------- | --------------------- |
+| Money engine         | split, rounding, allocation, eligibility, balances, fewest-payments settlement, FX, route order, fares    | Vitest                |
+| Golden scenario      | the problem statement's Rajasthan trip, exact totals (`scenario.test.ts`)                                 | Vitest                |
+| Data layer           | every trip action against the real local store: create, join, members, route, expenses, settle, close     | Vitest                |
+| API routes           | each handler called with a real `Request`: 400 / 401 / 403 / 413 / 415 / 429, fallbacks, caching          | Vitest                |
+| Security             | nonce CSP (no `unsafe-inline` scripts), proxy, rate limiter, body caps, same-origin, token check, logging | Vitest                |
+| AI                   | Gemini and Groq clients, failover, key health, markdown stripping, names never sent to a model            | Vitest + mocks        |
+| Screens and journeys | assistant, receipt scan, expenses → balances → settle, route, prices, family link, sign-in                | Playwright            |
+| Accessibility        | axe on every tested page, both themes, phone size                                                         | Playwright + axe-core |
+
+## Coverage gate
+
+Unit coverage is measured on the logic: `src/lib/**`, every API route and the CSP proxy. Current numbers:
+
+| Scope        | Lines | Statements | Functions | Branches | Gate (CI fails below) |
+| ------------ | ----- | ---------- | --------- | -------- | --------------------- |
+| All logic    | 97%   | 96%        | 96%       | 86%      | 95 / 94 / 94 / 84     |
+| Money engine | 100%  | 99%        | 100%      | 93%      | 99 / 99 / 100 / 92    |
+| Security     | 100%  | 100%       | 100%      | 95%+     | 95 / 95 / 100 / 85    |
+| API routes   | 95%+  | 95%+       | 100%      | 85%+     | 95 / 95 / 100 / 85    |
+
+Deliberately outside the unit gate, each covered another way:
+
+- **React components:** driven in a real browser by the Playwright journeys and checked by axe. A jsdom render of
+  the 3D route map or the charts would prove little.
+- **Firebase adapters** (`lib/firebase/**`, `firestoreRepo.ts`): need a live Firebase project. They implement the
+  same `TripRepo` port as the local store, whose behaviour is fully tested.
+
+## Bugs the tests found
+
+- Joining with a code that had spaces around it (pasted from a chat) found the trip, then failed with "That join
+  code doesn't match". `joinTrip` now cleans the code once and uses it for both steps (`dataLayer.test.ts`).

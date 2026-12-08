@@ -138,7 +138,8 @@ export function createDemoTrip(me: Me): Promise<string> {
 /** Join from a link or code. The join time is recorded so earlier expenses are not charged by default. */
 export async function joinTrip(code: string, me: Me): Promise<string> {
   const repo = getRepo();
-  const hit = await repo.findTripByCode(code.trim().toUpperCase());
+  const clean = code.trim().toUpperCase();
+  const hit = await repo.findTripByCode(clean);
   if (!hit) throw new NotAllowedError("No trip uses that code. Check it with whoever invited you.");
   const member: Member = {
     uid: me.uid,
@@ -147,7 +148,7 @@ export async function joinTrip(code: string, me: Me): Promise<string> {
     intervals: [{ from: Date.now(), to: null }],
     color: (me.uid.charCodeAt(0) + me.uid.length) % 12,
   };
-  await repo.join(hit.tripId, code, member);
+  await repo.join(hit.tripId, clean, member);
   log(hit.tripId, me, "joined the trip");
   return hit.tripId;
 }

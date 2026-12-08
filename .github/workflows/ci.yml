@@ -34,7 +34,7 @@ jobs:
         run: npm run typecheck
       - name: Formatting
         run: npm run format:check
-      - name: Unit & component tests (coverage gate 80%)
+      - name: Unit tests + coverage gate (logic 95% lines, engine 99%)
         run: npm run test:coverage
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high

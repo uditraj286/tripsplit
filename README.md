@@ -415,7 +415,13 @@ npm run test:e2e    # end-to-end + axe accessibility checks
   statement's sample scenario as a golden test.
 - **AI:** fallbacks when the AI fails or is missing, schema validation of model output, and a check that
   travelers' names are never sent.
-- **End to end:** the assistant, receipt scanning and route playback, with axe accessibility checks.
+- **Data and API:** every trip action against the real local store, and every API route called directly (bad
+  input, wrong origin, oversized body, missing sign-in, rate limit, fallbacks).
+- **Security:** nonce CSP, rate limiter, body caps and token checks.
+- **End to end:** the assistant, receipt scanning, expenses to settle-up, prices, family link and sign-in, with axe
+  accessibility checks in both themes.
+- **Coverage gate:** 277 unit tests; logic at 97% lines and 86% branches, the money engine at 100% lines. CI fails
+  below the gate. Details in [docs/TESTING.md](docs/TESTING.md).
 
 ---
 
