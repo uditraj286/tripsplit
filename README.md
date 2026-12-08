@@ -37,6 +37,7 @@ Built solo for the **GDG IIT Patna × Hack2Skill PromptWars** hackathon (TripSpl
 - [Edge cases](#edge-cases)
 - [Extra features](#extra-features)
 - [Security and privacy](#security-and-privacy)
+- [🔐 Firestore Security Rules](#-firestore-security-rules)
 - [Testing](#testing)
 - [Project structure](#project-structure)
 - [Open-source libraries and services](#open-source-libraries-and-services)
@@ -509,6 +510,35 @@ Everything below works on the deployed site.
 - A **Content Security Policy** with a fresh nonce on every request, and no `unsafe-inline` scripts.
 - **Privacy:** names and emails are never sent to AI or third-party services. Coordinates sent to map and place
   services are rounded.
+
+---
+
+## 🔐 Firestore Security Rules
+
+All TripSplit data lives in `tripsplit_*` collections and is guarded by the TripSplit block in
+[`firestore.rules`](firestore.rules) (between the `BEGIN TripSplit rules` / `END TripSplit rules` markers; the Firebase
+project is shared, so the rest of the file belongs to another app). The model is **deny by default**: a final
+`match /{document=**}` rule refuses every read and write that no rule below allows.
+
+| Collection                      | Read                                                                  | Write                                                                                                                                                                                                                                                                                |
+| ------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tripsplit_trips/{tripId}`      | Members only (`get`); `list` only trips whose `memberIds` include you | Create: you become `createdBy`, status `open`, 6-character join code. Update: admins only, field allow-list, `rev` must rise by exactly 1. Joining adds only your own uid, and only with the right join code. Never deleted.                                                         |
+| `…/members/{uid}`               | Members                                                               | Creator joins as admin; code-joiners always as `member`; admins add guests. You may edit only your own `name` and `upi`; admins edit roles. Never deleted.                                                                                                                           |
+| `…/expenses/{id}`               | Members                                                               | Amounts must be integers (minor units) between 0 and 1,000,000,000; category from a fixed list; title ≤ 80 chars; payer must be a trip member; `createdBy` cannot change; `rev` must rise by 1. Only while the trip is **open**. Only admins may charge someone outside their dates. |
+| `…/payments/{id}`               | Members                                                               | Positive integer amount, `createdBy` must be you. Allowed even after the trip is closed (settle-up). Never edited.                                                                                                                                                                   |
+| `…/stops/{id}`, `…/prices/{id}` | Members                                                               | Field and size checks; stops change only while the trip is open; fares are add-only, one replaceable price alert per leg.                                                                                                                                                            |
+| `…/activity/{id}`               | Members                                                               | Append-only log (≤ 200 chars), written as yourself. Never edited or deleted.                                                                                                                                                                                                         |
+| `tripsplit_invites/{code}`      | Single `get` by code, never `list`                                    | Only the trip creator, and only for the trip's own join code.                                                                                                                                                                                                                        |
+| `tripsplit_family/{token}`      | Single `get` by its secret 24-character id, never `list`              | Members of that trip only, while the trip's `familyToken` matches; route and first names only (no money or contacts). Admins can delete it.                                                                                                                                          |
+
+**Principles applied:** least privilege (members, then admins), server-checked identity (`request.auth.uid`, never a
+client-supplied id), field allow-lists (`keys().hasOnly`, `diff().affectedKeys()`), type and bounds checks on every
+money field, optimistic concurrency through `rev`, capability links that can be read one at a time but never listed,
+and immutable history (no deletes of trips or members, no edits to payments or the activity log).
+
+Deploy with `firebase deploy --only firestore:rules`. The rules mirror the checks in
+[`actions.ts`](src/lib/data/actions.ts), which [`dataLayer.test.ts`](tests/unit/dataLayer.test.ts) tests against the
+local adapter; the rules themselves are not yet run against the Firebase emulator in CI.
 
 ---
 
