@@ -20,3 +20,4 @@ out/
 
 # Design reference screenshots (third-party, not shipped)
 /references/
+.env.vercel
