@@ -41,6 +41,10 @@ Deliberately outside the unit gate, each covered another way:
 - **Firebase adapters** (`lib/firebase/**`, `firestoreRepo.ts`): need a live Firebase project. They implement the
   same `TripRepo` port as the local store, whose behaviour is fully tested.
 
+The route-playback journey checks WebGL animation timing on the 3D map. It runs locally; CI skips it because
+GitHub's runners have no GPU and render the map in software, too slowly to measure motion. The other 11
+journeys and every axe scan run on CI.
+
 ## Bugs the tests found
 
 - Joining with a code that had spaces around it (pasted from a chat) found the trip, then failed with "That join

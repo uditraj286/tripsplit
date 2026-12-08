@@ -33,6 +33,9 @@ function waitForFrames(page: Page) {
 }
 
 test("one vehicle plays at a time with a steady camera and a working Stop button", async ({ page }) => {
+  // This checks WebGL animation timing (the train moving across the 3D map). CI runners have no GPU, so the map
+  // renders in software and frames are too slow to measure. It runs on developer machines (npm run test:e2e).
+  test.skip(!!process.env.CI, "WebGL animation timing needs a GPU; CI runners render in software.");
   const terrain = await elevationTile();
   await page.route("https://tiles.openfreemap.org/**", (route) => {
     if (!route.request().url().includes("/styles/")) return route.fulfill({ status: 404 });
