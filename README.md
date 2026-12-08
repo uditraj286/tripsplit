@@ -1,5 +1,12 @@
 # TripSplit
 
+[![CI](https://github.com/uditraj286/tripsplit/actions/workflows/ci.yml/badge.svg)](https://github.com/uditraj286/tripsplit/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/uditraj286/tripsplit/actions/workflows/codeql.yml/badge.svg)](https://github.com/uditraj286/tripsplit/actions/workflows/codeql.yml)
+![TypeScript strict](https://img.shields.io/badge/TypeScript-strict-3178c6)
+![Coverage](https://img.shields.io/badge/logic%20coverage-97%25-2ea44f)
+![WCAG 2.2 AA](<https://img.shields.io/badge/WCAG%202.2-AA%20(axe%20in%20CI)-6f42c1>)
+[![License](https://img.shields.io/github/license/uditraj286/tripsplit)](LICENSE)
+
 **Plan a multi-stop group trip together, track shared costs as you go, and settle up fairly at the end.**
 
 Built solo for the **GDG IIT Patna × Hack2Skill PromptWars** hackathon (TripSplit problem statement).
@@ -17,6 +24,10 @@ Built solo for the **GDG IIT Patna × Hack2Skill PromptWars** hackathon (TripSpl
 ## Contents
 
 - [Overview](#overview)
+- [For judges: where to look](#for-judges-where-to-look)
+- [Problem statement → feature map](#problem-statement--feature-map)
+- [Architecture](#architecture)
+- [Deploy](#deploy)
 - [Features](#features)
 - [Screenshots](#screenshots)
 - [Tech stack](#tech-stack)
@@ -29,6 +40,8 @@ Built solo for the **GDG IIT Patna × Hack2Skill PromptWars** hackathon (TripSpl
 - [Testing](#testing)
 - [Project structure](#project-structure)
 - [Open-source libraries and services](#open-source-libraries-and-services)
+- Policies: [Security](SECURITY.md) · [Accessibility](ACCESSIBILITY.md) · [Contributing](CONTRIBUTING.md) ·
+  [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ---
 
@@ -49,6 +62,101 @@ TripSplit puts the route, the people and the money in one shared trip:
 deterministic, unit-tested code in [`src/lib/engine`](src/lib/engine). AI (Gemini for the chat, Groq for the rest)
 is used only to read text and receipts into a draft that the person reviews, and to suggest places and answer
 travel questions.
+
+---
+
+## For judges: where to look
+
+**Try it in 60 seconds:** open https://tripsplit-peach.vercel.app → **Try the demo** → **Expenses** (add one with
+`Ctrl+K`) → **Balances** (drag the time slider) → **Settle up** (fewest payments, UPI links) → **Route** (multi-stop
+map, compare ways to travel) → **Ask TripSplit** ("Who owes the most?").
+
+| Criterion                   | Open this                                                                                                                                                 | Proof it works                                                                                                                                                      |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Problem statement alignment | [Feature map below](#problem-statement--feature-map), [`src/lib/engine`](src/lib/engine)                                                                  | The brief's Rajasthan trip as a golden test: [`scenario.test.ts`](tests/unit/scenario.test.ts) and in the browser: [`journeys.spec.ts`](tests/e2e/journeys.spec.ts) |
+| Code quality                | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`src/lib/data/repo.ts`](src/lib/data/repo.ts), [`docs/adr`](docs/adr)                                    | Strict TypeScript, ESLint + SonarJS, Prettier, all enforced in [CI](.github/workflows/ci.yml)                                                                       |
+| Security                    | [`SECURITY.md`](SECURITY.md) (threat model), [`src/proxy.ts`](src/proxy.ts), [`src/lib/security`](src/lib/security), [`firestore.rules`](firestore.rules) | [`security.test.ts`](tests/unit/security.test.ts), [`apiRoutes.test.ts`](tests/unit/apiRoutes.test.ts), gitleaks + audit + CodeQL in CI                             |
+| Efficiency                  | [Architecture](#architecture): pure in-memory engine, live snapshots instead of polling, cached API answers, map and charts loaded on demand              | AI calls have deadlines and rule fallbacks: [`keyFailover.test.ts`](tests/unit/keyFailover.test.ts), [`tokenSaving.test.ts`](tests/unit/tokenSaving.test.ts)        |
+| Testing                     | [`docs/TESTING.md`](docs/TESTING.md), [Quality at a glance](#quality-at-a-glance)                                                                         | 323 unit/component/API tests + 15 browser journeys; coverage gate fails CI                                                                                          |
+| Accessibility               | [`ACCESSIBILITY.md`](ACCESSIBILITY.md)                                                                                                                    | axe in both themes and a keyboard-only journey: [`journeys.spec.ts`](tests/e2e/journeys.spec.ts), [`pages.spec.ts`](tests/e2e/pages.spec.ts)                        |
+
+---
+
+## Problem statement → feature map
+
+Every requirement of the TripSplit brief, how the app meets it, and where the code and its test live.
+
+| Requirement                          | How TripSplit does it                                                                                             | Code                                                                                                                                    | Test                                                                                                                 |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Create a group trip                  | Name, origin, destination, dates, base currency; the creator becomes admin                                        | [`actions.ts`](src/lib/data/actions.ts) `createTrip`                                                                                    | [`dataLayer.test.ts`](tests/unit/dataLayer.test.ts)                                                                  |
+| Invite friends                       | Shareable link, 6-character join code (spaces and lowercase forgiven), QR code; guests for people without the app | [`actions.ts`](src/lib/data/actions.ts) `joinTrip`, `addGuest`; [`JoinGate.tsx`](src/components/trip/JoinGate.tsx)                      | [`dataLayer.test.ts`](tests/unit/dataLayer.test.ts), [`componentsMore.test.tsx`](tests/unit/componentsMore.test.tsx) |
+| Multi-stop route                     | Origin, destination and any number of stops; add, edit, reorder, insert between                                   | [`actions.ts`](src/lib/data/actions.ts) `insertStop`, `moveStop`; [`route.ts`](src/lib/engine/route.ts)                                 | [`engine.test.ts`](tests/unit/engine.test.ts), [`tripTools.spec.ts`](tests/e2e/tripTools.spec.ts)                    |
+| Travel mode per leg                  | Car/cab, bus, train, flight, bike, walk, metro, ferry; distance, time and CO₂ per leg; compare all ways           | [`transport.ts`](src/lib/engine/transport.ts), [`fares.ts`](src/lib/engine/fares.ts)                                                    | [`transport.test.ts`](tests/unit/transport.test.ts), [`fares.test.ts`](tests/unit/fares.test.ts)                     |
+| Stop times and stay length           | Arrival and departure times, stay worked out, departure-before-arrival refused                                    | [`StopForm.tsx`](src/components/route/StopForm.tsx)                                                                                     | [`componentsMore.test.tsx`](tests/unit/componentsMore.test.tsx)                                                      |
+| Real-time collaboration              | Live Firestore snapshots for everyone; revisions make concurrent edits fail safely instead of overwriting         | [`repo.ts`](src/lib/data/repo.ts), [`firestoreRepo.ts`](src/lib/data/firestoreRepo.ts)                                                  | [`dataLayer.test.ts`](tests/unit/dataLayer.test.ts) (conflicts)                                                      |
+| Add expenses fast                    | Form, `Ctrl+K`, one-line text ("dinner 2400 paid by Riya"), receipt photo; AI drafts, person confirms             | [`ExpenseSheet.tsx`](src/components/expense/ExpenseSheet.tsx), [`parse.ts`](src/lib/ai/parse.ts), [`receipt.ts`](src/lib/ai/receipt.ts) | [`components.test.tsx`](tests/unit/components.test.tsx), [`apiRoutes.test.ts`](tests/unit/apiRoutes.test.ts)         |
+| Split rules                          | Equal, exact amounts, shares, percentages; rounding always adds up to the paisa                                   | [`split.ts`](src/lib/engine/split.ts), [`allocate.ts`](src/lib/engine/allocate.ts)                                                      | [`engine.test.ts`](tests/unit/engine.test.ts)                                                                        |
+| Late joiners and early leavers       | Each person has joined/left windows; only people present when an expense happened share it; admins can override   | [`eligibility.ts`](src/lib/engine/eligibility.ts)                                                                                       | [`engine.test.ts`](tests/unit/engine.test.ts), [`scenario.test.ts`](tests/unit/scenario.test.ts)                     |
+| Multiple currencies                  | Expense currency with a locked rate (today's rate on request) converted to the trip's base currency               | [`fx.ts`](src/lib/engine/fx.ts), [`FxRate.tsx`](src/components/expense/FxRate.tsx), `/api/fx`                                           | [`engine.test.ts`](tests/unit/engine.test.ts), [`componentsMore.test.tsx`](tests/unit/componentsMore.test.tsx)       |
+| Running balances                     | Each person's net balance, worded "owes" / "is owed", and a time slider for any day of the trip                   | [`balances.ts`](src/lib/engine/balances.ts)                                                                                             | [`engine.test.ts`](tests/unit/engine.test.ts), [`screens.test.tsx`](tests/unit/screens.test.tsx)                     |
+| End-of-trip analysis                 | Totals, per person, by category and by day, paid vs share, budgets                                                | [`analysis.ts`](src/lib/engine/analysis.ts)                                                                                             | [`engine.test.ts`](tests/unit/engine.test.ts), [`screens.test.tsx`](tests/unit/screens.test.tsx)                     |
+| Settle up with the fewest payments   | Greedy minimum-transfers plan, "Mark as paid", UPI links and QR only for payees with a UPI id                     | [`settle.ts`](src/lib/engine/settle.ts), [`TransferRow.tsx`](src/components/settle/TransferRow.tsx)                                     | [`scenario.test.ts`](tests/unit/scenario.test.ts), [`journeys.spec.ts`](tests/e2e/journeys.spec.ts)                  |
+| Close the trip                       | Admin closes; expenses lock, settle-up payments still allowed; reopen if needed                                   | [`actions.ts`](src/lib/data/actions.ts) `closeTrip`, [`firestore.rules`](firestore.rules)                                               | [`dataLayer.test.ts`](tests/unit/dataLayer.test.ts)                                                                  |
+| Keep family informed (extra)         | Read-only family link: route and first names, never money                                                         | [`family.ts`](src/lib/engine/family.ts), [`FamilyPage.tsx`](src/components/family/FamilyPage.tsx)                                       | [`familyView.test.ts`](tests/unit/familyView.test.ts), [`tripTools.spec.ts`](tests/e2e/tripTools.spec.ts)            |
+| Ask questions in plain words (extra) | Trip assistant answers from the trip's own numbers; travel tips from AI with fallbacks                            | [`tripChat.ts`](src/lib/ai/tripChat.ts), [`chatFacts.ts`](src/lib/ai/chatFacts.ts)                                                      | [`tripChat.test.ts`](tests/unit/tripChat.test.ts), [`assistant.spec.ts`](tests/e2e/assistant.spec.ts)                |
+| Works for everyone                   | WCAG 2.2 AA, keyboard, both themes, phone first; runs without an account in local mode                            | [`ACCESSIBILITY.md`](ACCESSIBILITY.md)                                                                                                  | [`pages.spec.ts`](tests/e2e/pages.spec.ts), [`journeys.spec.ts`](tests/e2e/journeys.spec.ts)                         |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["Screens<br/>src/app · src/components"] --> Actions["Trip actions<br/>lib/data/actions.ts"]
+  UI --> Engine["Money engine (pure)<br/>lib/engine"]
+  Actions --> Engine
+  Actions --> Port{{"TripRepo port"}}
+  Port --> Local["LocalRepo<br/>localStorage + tabs"]
+  Port --> Cloud["FirestoreRepo<br/>live snapshots"] --> FS[("Firestore<br/>member-only rules")]
+  UI -- same-origin fetch --> API["API routes<br/>/api/ai/* · fx · geocode · sights"]
+  API --> Sec["Security<br/>CSP · rate limit · caps · token"] --> AI["Gemini / Groq"]
+  AI -. on failure .-> Fallback["Rule-based answers"]
+```
+
+- **The math decides, the LLM explains.** The engine is pure TypeScript with no I/O: the same functions run in the UI,
+  in tests and behind the assistant, so numbers can't drift.
+- **One storage port, two adapters.** `LocalRepo` (no account needed, used by tests) and `FirestoreRepo` (real time)
+  implement the same interface, so every behaviour is tested once against the local store.
+- **Everything at a boundary is validated with zod:** API bodies, model output, stored data.
+
+Full diagrams (data model, conflict handling, the life of an AI request) are in
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+---
+
+## Deploy
+
+```mermaid
+flowchart LR
+  Dev["git push main"] --> CI["GitHub Actions<br/>gitleaks · lint · types · format<br/>unit + coverage gate · audit · e2e + axe"]
+  Dev --> CodeQL["CodeQL scan"]
+  CI -->|green| Vercel["Vercel build<br/>production deploy"]
+  Vercel --> App["tripsplit-peach.vercel.app"]
+  App --> FB[("Firebase Auth + Firestore")]
+```
+
+- **Vercel (live):** every push to `main` deploys to https://tripsplit-peach.vercel.app. Set the variables from
+  [`.env.example`](.env.example) in the project settings; only `NEXT_PUBLIC_FIREBASE_*` reaches the browser.
+- **Google Cloud Run:** the multi-stage [`Dockerfile`](Dockerfile) builds a small, non-root image.
+
+  ```bash
+  gcloud run deploy tripsplit --source . --region asia-south1 --allow-unauthenticated
+  ```
+
+- **Firebase:** publish [`firestore.rules`](firestore.rules) (Firestore → Rules → Publish, or
+  `firebase deploy --only firestore:rules`) and add the app's domain under Authentication → Settings → Authorized
+  domains.
+- **No accounts needed to try it:** without Firebase settings the app runs fully in the browser (local mode).
 
 ---
 
