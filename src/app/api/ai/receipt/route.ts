@@ -21,6 +21,7 @@ export async function POST(req: Request) {
   const parsed = receiptBodySchema.safeParse(body.data);
   if (!parsed.success) return validationError(parsed.error);
   const draft = await readReceipt(parsed.data.image, parsed.data.mimeType);
-  if (!draft) return jsonError(503, "Couldn't read the bill right now. Please type the amount instead.");
+  if (!draft)
+    return jsonError(503, "Couldn't read the bill right now. Retry the scan or enter the amount manually.");
   return NextResponse.json(draft, { headers: { "Cache-Control": "no-store" } });
 }

@@ -10,6 +10,7 @@ import { Logo } from "@/components/ui/Logo";
 import { ErrorNote } from "@/components/ui/States";
 import { btn, input } from "@/components/ui/buttons";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
+import { AccountButton } from "@/components/auth/AccountButton";
 import { PlanTripWidget, type Prefill } from "@/components/home/PlanTripWidget";
 import { Carousel, Slide } from "@/components/home/Carousel";
 import { TripCard } from "@/components/home/TripCards";
@@ -79,6 +80,7 @@ export function HomeView() {
           </nav>
           <div className="ml-auto flex items-center gap-2 md:ml-0">
             <ThemeToggle className="grid h-10 w-10 place-items-center rounded-full text-ink transition hover:bg-ink/10" />
+            <AccountButton />
             <button type="button" onClick={demo} disabled={busy || !me} className={btn.primary}>
               {busy ? "Opening…" : "Try the demo"}
             </button>
@@ -148,9 +150,9 @@ export function HomeView() {
 
         {trips && trips.length > 0 && (
           <Carousel id="my-trips" title="Your trips">
-            {trips.map((t) => (
+            {trips.map((t, i) => (
               <Slide key={t.id}>
-                <TripCard trip={t} />
+                <TripCard trip={t} priority={i === 0} />
               </Slide>
             ))}
           </Carousel>

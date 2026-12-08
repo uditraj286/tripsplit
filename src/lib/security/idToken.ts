@@ -5,7 +5,7 @@ const JWKS = createRemoteJWKSet(
 );
 
 /**
- * Verify a Firebase ID token (anonymous or Google) so only real TripSplit users can spend the Gemini quota.
+ * Verify a Firebase ID token (anonymous or Google) so only real TripSplit users can spend the AI quota.
  * When Firebase isn't configured (local mode) there are no accounts, and the rate limit alone protects the routes.
  * Returns the uid, `"local"` in local mode, or null when the token is missing or invalid.
  */

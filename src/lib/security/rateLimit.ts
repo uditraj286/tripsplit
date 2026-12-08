@@ -1,6 +1,6 @@
 /**
  * Fixed-window rate limiter keyed by client id. In-memory and per-instance: adequate for one serverless
- * instance, and it protects the Gemini quota from abuse. Bounded so it cannot grow without limit.
+ * instance, and it protects the AI quota from abuse. Bounded so it cannot grow without limit.
  */
 export class RateLimiter {
   private readonly hits = new Map<string, { count: number; resetAt: number }>();

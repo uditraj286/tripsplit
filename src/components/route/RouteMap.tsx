@@ -140,6 +140,9 @@ function satelliteStyle(_prev: StyleSpecification | undefined, next: StyleSpecif
 }
 
 function setLookStyle(m: GlMap, look: Look, dark: boolean) {
+  // Terrain belongs to the map, not the style, so it would keep drawing while the new style loads, before it has
+  // a projection, and MapLibre would crash. Drop it here; style.load turns it back on.
+  if (m.getTerrain()) m.setTerrain(null);
   if (imagery(look)) m.setStyle(MAP_STYLE.dark, { diff: false, transformStyle: satelliteStyle });
   else m.setStyle(dark ? MAP_STYLE.dark : MAP_STYLE.light, { diff: false });
 }
@@ -374,6 +377,10 @@ export default function RouteMap({
         glRef.current = gl;
         const near = () => el.current?.classList.toggle("ts-near", m.getZoom() >= SIGHTS_MIN_ZOOM);
         m.on("zoom", near);
+        // A few basemap layers ask for sprite icons the style doesn't ship; draw nothing instead of warning.
+        m.on("styleimagemissing", (e: { id: string }) => {
+          if (!m.hasImage(e.id)) m.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) });
+        });
         setLookStyle(m, scene.current.look, scene.current.dark);
 
         fit.current = () => {
@@ -584,7 +591,7 @@ export default function RouteMap({
         3D map of the route: {stops.map((s) => s.name).join(", then ")}. The list of stops on this page has
         the same details.
       </p>
-      <div className="pointer-events-none absolute inset-x-4 top-4 z-10 flex flex-wrap items-start justify-between gap-3">
+      <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-center justify-between gap-2">
         <MapTitle
           title={selected ? selected.name : "Your route"}
           subtitle={titleLine(

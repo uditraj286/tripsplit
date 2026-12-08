@@ -44,7 +44,7 @@ export interface HeatCell {
 export function spendHeatmap(
   b: TripBundle,
   a: TripAnalysis,
-): { days: number[]; labels: string[]; rows: Category[]; cells: HeatCell[]; max: number } {
+): { days: number[]; dates: string[]; labels: string[]; rows: Category[]; cells: HeatCell[]; max: number } {
   // The 7 days ending on the latest day with spending (or the trip's last day), so today's spend is always in view.
   const lastSpend = a.byDay.findLastIndex((d) => d.count > 0);
   let end = lastSpend >= 0 ? lastSpend + 1 : a.byDay.length;
@@ -53,6 +53,7 @@ export function spendHeatmap(
   end = Math.min(a.byDay.length, start + 7);
   const shown = a.byDay.slice(start, end);
   const days = shown.map((d) => d.day);
+  const dates = shown.map((d) => d.date);
   const labels = shown.map((d) => d.label);
   const rows = CATEGORIES.filter((c) => (a.byCategory.find((x) => x.category === c)?.total ?? 0) > 0);
   const byDay = new Map(a.byDay.map((d) => [d.date, d.day]));
@@ -72,7 +73,7 @@ export function spendHeatmap(
       const level = (total === 0 ? 0 : Math.min(3, Math.ceil((total / max) * 3))) as HeatCell["level"];
       cells.push({ day, category, total, level });
     }
-  return { days, labels, rows, cells, max };
+  return { days, dates, labels, rows, cells, max };
 }
 
 /** How much of what was owed has already been paid back: settle-up payments ÷ (payments + still owed). 0–100. */

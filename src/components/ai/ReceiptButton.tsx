@@ -29,10 +29,12 @@ export function ReceiptButton() {
   const toast = useToast();
   const ref = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
+  const [retryFile, setRetryFile] = useState<File | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const onFile = async (file: File | undefined) => {
     if (!file || request.current) return;
+    setRetryFile(null);
     const controller = new AbortController();
     request.current = controller;
     setStatus("Preparing the photo");
@@ -54,7 +56,10 @@ export function ReceiptButton() {
         d.amount ? "Bill read. Check the details and save." : "Couldn't read the total. Please type it in.",
       );
     } catch (err) {
-      if (!controller.signal.aborted) toast(messageOf(err), "error");
+      if (!controller.signal.aborted) {
+        setRetryFile(file);
+        toast(messageOf(err), "error");
+      }
     } finally {
       request.current = null;
       if (!controller.signal.aborted) setStatus(null);
@@ -76,9 +81,16 @@ export function ReceiptButton() {
       {status ? (
         <AiThinking compact label={status} />
       ) : (
-        <button type="button" onClick={() => ref.current?.click()} className={btn.soft}>
-          <Camera size={17} aria-hidden="true" /> Scan receipt
-        </button>
+        <>
+          <button type="button" onClick={() => ref.current?.click()} className={btn.soft}>
+            <Camera size={17} aria-hidden="true" /> Scan receipt
+          </button>
+          {retryFile && (
+            <button type="button" className={btn.ghost} onClick={() => runInBackground(onFile(retryFile))}>
+              Retry receipt
+            </button>
+          )}
+        </>
       )}
     </>
   );

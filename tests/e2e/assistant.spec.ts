@@ -122,3 +122,66 @@ test("receipt scanning shares the AI status and opens a draft for review", async
     receipt.release();
   }
 });
+
+test("smart tips suggest a cheaper leg and Ask why answers with a comparison", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await page.waitForURL(/\/t\/[^/]+$/);
+  await page.goto(`${page.url()}/route`);
+  const tips = page.getByRole("region", { name: "Smart tips" });
+  await expect(
+    tips.getByText(/Jaipur → Ajmer: the train instead of a car saves about ₹[\d,]+ for 3 people/),
+  ).toBeVisible();
+  await tips.getByRole("button", { name: "Ask why" }).first().click();
+  const panel = page.getByRole("dialog", { name: "Ask TripSplit" });
+  await expect(
+    panel.getByText(/^Yes\. The train costs about ₹[\d,]+ less than the car \/ cab/),
+  ).toBeVisible();
+  await expect(panel.getByRole("list", { name: "Travel options" }).getByRole("listitem")).not.toHaveCount(0);
+  const audit = await new AxeBuilder({ page })
+    .include('[aria-label="Smart tips"], #tips-route, [role="dialog"]')
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Switch Jaipur to Ajmer to train" }).click();
+  await expect(page.getByRole("combobox", { name: "How to get from Jaipur to Ajmer" })).toHaveValue("train");
+});
+
+test("the assistant explains uneven shares and makes trip changes only after a tap", async ({ page }) => {
+  await page.route("**/api/ai/**", (route) => route.abort());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await page.waitForURL(/\/t\/[^/]+$/);
+  const trip = page.url();
+  await page.goto(`${trip}/assistant`);
+  const chat = page.getByRole("region", { name: "Trip assistant chat" });
+  const input = chat.getByRole("textbox", { name: "Ask about this trip" });
+  const conversation = chat.getByRole("log", { name: "Conversation" });
+
+  // Why shares differ, tied to real expenses, with fixes as buttons.
+  await input.fill("why is Neha's share less than the others?");
+  await input.press("Enter");
+  await expect(conversation.getByText("What moves Neha’s share")).toBeVisible();
+  await expect(conversation.getByText(/Neha wasn’t on the trip then/).first()).toBeVisible();
+  const changes = conversation.getByRole("list", { name: "Changes you can make" });
+  await changes.getByRole("button", { name: /^Riya paid Neha ₹/ }).click();
+  await expect(changes.getByText("Payment recorded.")).toBeVisible();
+
+  // A command drafts an expense; nothing is saved until the button is tapped.
+  await input.fill("Riya paid 600 for chai split between Karan and me");
+  await input.press("Enter");
+  await expect(conversation.getByRole("heading", { name: "Ready to add “Chai”" })).toBeVisible();
+  await conversation.getByRole("button", { name: "Add Chai · ₹600" }).click();
+  await expect(conversation.getByText("Added “Chai”.")).toBeVisible();
+
+  await page.goto(`${trip}/expenses`);
+  await expect(page.getByRole("button", { name: /^Food: Chai Riya paid/ })).toBeVisible();
+
+  await page.goto(`${trip}/assistant`);
+  const axe = await new AxeBuilder({ page })
+    .include("main")
+    .withTags(["wcag2a", "wcag2aa", "wcag22aa"])
+    .analyze();
+  expect(axe.violations).toEqual([]);
+});

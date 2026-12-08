@@ -42,7 +42,8 @@ export type Suggestions = z.infer<typeof llmSuggestSchema>;
 
 export const travelIdeasSchema = z.object({
   data: llmSuggestSchema,
-  source: z.enum(["ai", "curated"]),
+  /** ai = the model with a live web search; model = the model alone (search allowance busy); curated = our notes. */
+  source: z.enum(["ai", "model", "curated"]),
 });
 export type TravelIdeas = z.infer<typeof travelIdeasSchema>;
 
@@ -67,6 +68,6 @@ export const llmChatSchema = z.object({
 export const chatAnswerSchema = z.object({
   answer: z.string().max(1200),
   link: z.enum(CHAT_LINKS).nullable().optional(),
-  source: z.enum(["ai", "assistant"]),
+  source: z.enum(["ai", "model", "assistant"]),
 });
 export type ChatAnswer = z.infer<typeof chatAnswerSchema>;

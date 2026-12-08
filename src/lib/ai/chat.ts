@@ -1,4 +1,4 @@
-import type { Stop, TripBundle } from "@/lib/domain/types";
+import type { Stop, TravelMode, TripBundle } from "@/lib/domain/types";
 import { CATEGORIES } from "@/lib/domain/types";
 import type { TripAnalysis } from "@/lib/engine/analysis";
 import { explainBalance } from "@/lib/engine/balances";
@@ -9,17 +9,43 @@ import { mentions } from "@/lib/ai/localParse";
 import { toPlainText } from "@/lib/ai/plainText";
 import type { Suggestions } from "@/lib/ai/schemas";
 import { formatWhen } from "@/lib/datetime";
+import { compareModes, travellersOn } from "@/lib/engine/transport";
+import {
+  commandReply,
+  fareReply,
+  fairnessReply,
+  isFairnessQuestion,
+  type ActionReply,
+  type ChatAction,
+} from "@/lib/ai/chatActions";
+
+/** One travel option in a comparison answer, already formatted for display. */
+export interface CompareRow {
+  mode: TravelMode;
+  label: string;
+  time: string;
+  cost: string | null;
+  co2: string;
+  tags: Array<"Planned" | "Cheapest" | "Fastest" | "Greenest">;
+}
 
 export type ChatReply = {
+  /** The whole answer as plain text: what Copy puts on the clipboard and what screen readers hear. */
   text: string;
-  source: "trip" | "ai" | "curated" | "assistant";
+  source: "trip" | "ai" | "model" | "curated" | "assistant";
   link?: "balances" | "expenses" | "route" | "settle";
+  /** A transport comparison, shown as option cards under a one-line verdict. */
+  compare?: { verdict: string; title: string; rows: CompareRow[]; note: string };
+  /** Trip changes the chat proposes; nothing is saved until the person taps one (ADR-0019). */
+  actions?: ChatAction[];
 };
 
 type Topic = "food" | "sights" | "timing" | "plan";
 /** `ask`: an open question (weather, packing, "is it open today"…) for the live AI assistant. */
 export type ChatPlan = { reply: ChatReply } | { stop: Stop; topic: Topic } | { ask: true };
 
+/** "Live prices…" gets our estimate per leg and where to book: live fare search is off (ADR-0022). */
+const LIVE_PRICES = /\blive (?:prices?|fares?)\b/i;
 const SPENDING = /\b(spend(?:ing)?|spent|costs?|paid|pays?|total|budget)\b/i;
 const BALANCE = /\b(owe[sd]?|split|shares?|balances?|settle\w*)\b/i;
 const TRAVEL: [Topic, RegExp][] = [
@@ -35,6 +61,9 @@ export const CHAT_FALLBACK =
 
 const trip = (text: string, link: ChatReply["link"]): ChatPlan => ({ reply: { source: "trip", text, link } });
 const help = (text: string): ChatPlan => ({ reply: { text, source: "assistant" } });
+const acting = (r: ActionReply): ChatPlan => ({
+  reply: { source: "trip", text: r.text, link: r.link, actions: r.actions.length ? r.actions : undefined },
+});
 
 function personReply(bundle: TripBundle, analysis: TripAnalysis, uid: string, why: boolean): ChatPlan {
   const person = analysis.people.find((p) => p.uid === uid);
@@ -115,12 +144,137 @@ function spendReply(
   );
 }
 
+/** Words that make "from A to B" a question about how to travel. */
+const TRANSPORT_WORDS = new Set(
+  "train trains bus buses car cars cab cabs taxi flight flights fly bike scooter metro ferry walk walking option options cheap cheaper cheapest quick quickly fast faster fastest travel travelling".split(
+    " ",
+  ),
+);
+const aboutTransport = (q: string) =>
+  q
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .some((w) => TRANSPORT_WORDS.has(w));
+
+/** The mode a question names ("Is the train…"), if any. */
+function namedMode(question: string): TravelMode | null {
+  const words = new Set(question.toLowerCase().split(/[^a-z]+/));
+  const names: Array<[TravelMode, string[]]> = [
+    ["train", ["train", "trains"]],
+    ["bus", ["bus", "buses"]],
+    ["flight", ["flight", "flights", "fly"]],
+    ["car", ["car", "cars", "cab", "cabs", "taxi"]],
+    ["bike", ["bike", "scooter"]],
+    ["metro", ["metro"]],
+    ["ferry", ["ferry"]],
+    ["walk", ["walk", "walking"]],
+  ];
+  return names.find(([, list]) => list.some((w) => words.has(w)))?.[0] ?? null;
+}
+
+type Option = ReturnType<typeof compareModes>[number];
+const modeName = (m: TravelMode) => MODE_LABEL[m].toLowerCase();
+const groupOf = (people: number) => (people === 1 ? "1 person" : String(people) + " people");
+
+/** Option cards, cheapest first, with Planned / Cheapest / Fastest / Greenest badges. */
+function compareRows(options: Option[], planned: Option, money: (m: number) => string): CompareRow[] {
+  const byCost = [...options].sort((a, b) => (a.cost ?? a.minutes) - (b.cost ?? b.minutes));
+  const fastest = [...options].sort((a, b) => a.minutes - b.minutes)[0];
+  const greenest = [...options].sort((a, b) => a.co2Kg - b.co2Kg)[0];
+  return byCost.map((o, i) => {
+    const tags: CompareRow["tags"] = [];
+    if (o.mode === planned.mode) tags.push("Planned");
+    if (i === 0 && o.cost !== null) tags.push("Cheapest");
+    if (o === fastest) tags.push("Fastest");
+    if (o === greenest && o.co2Kg < planned.co2Kg) tags.push("Greenest");
+    return {
+      mode: o.mode,
+      label: MODE_LABEL[o.mode],
+      time: formatDuration(o.minutes),
+      cost: o.cost === null ? null : money(o.cost),
+      co2: String(o.co2Kg) + " kg CO₂ each",
+      tags,
+    };
+  });
+}
+
+/** "but takes 3 h longer" / "and is 2 h faster" / "and takes about the same time". */
+function timeGap(asked: Option, planned: Option): string {
+  const dt = asked.minutes - planned.minutes;
+  if (dt >= 15) return "but takes " + formatDuration(dt) + " longer";
+  if (dt <= -15) return "and is " + formatDuration(-dt) + " faster";
+  return "and takes about the same time";
+}
+
+/** A one-line answer first, the way a person would say it: the asked-about mode against the planned one. */
+function verdictFor(
+  asked: Option,
+  planned: Option,
+  cheapest: Option,
+  people: number,
+  money: (m: number) => string,
+): string {
+  if (asked.mode === planned.mode) {
+    const better = cheapest.mode !== planned.mode && cheapest.cost !== null && planned.cost !== null;
+    const tail = better
+      ? `The ${modeName(cheapest.mode)} would save about ${money((planned.cost ?? 0) - (cheapest.cost ?? 0))}.`
+      : "It's already the best value here.";
+    return `You've planned the ${modeName(planned.mode)}. ${tail}`;
+  }
+  const time = timeGap(asked, planned);
+  const saves = asked.cost !== null && planned.cost !== null ? planned.cost - asked.cost : null;
+  const who = people === 1 ? "you" : groupOf(people);
+  if (saves !== null && saves > 0)
+    return `Yes. The ${modeName(asked.mode)} costs about ${money(saves)} less than the ${modeName(planned.mode)} for ${who}, ${time}.`;
+  const plainTime = time.replace(/^(?:but|and) /, "");
+  if (saves !== null && saves < 0)
+    return `The ${modeName(asked.mode)} costs about ${money(-saves)} more than the ${modeName(planned.mode)} and ${plainTime}.`;
+  return `The ${modeName(asked.mode)} ${plainTime} compared with the ${modeName(planned.mode)}.`;
+}
+
+const rowLine = (r: CompareRow) => {
+  const tags = r.tags.length ? " (" + r.tags.join(", ").toLowerCase() + ")" : "";
+  const cost = r.cost ? ", " + r.cost : "";
+  return `- ${r.label}${tags}: ${r.time}${cost}, ${r.co2}`;
+};
+
+/** "Is the train a good option from Jaipur to Ajmer?": every sensible mode for that leg, with typical estimates. */
+function legReply(question: string, bundle: TripBundle, stops: Stop[]): ChatPlan | null {
+  if (!aboutTransport(question) || !/\bfrom\b/i.test(question)) return null;
+  const leg = legsOf(stops).find((l) => mentions(question, l.from.name) && mentions(question, l.to.name));
+  if (!leg) return null;
+  const people = travellersOn(leg, bundle.members);
+  const options = compareModes(leg, people, bundle.trip.currency);
+  const planned = options.find((o) => o.mode === leg.mode);
+  if (!planned) return null;
+  const money = (m: number) => formatMoney(m, bundle.trip.currency);
+  const rows = compareRows(options, planned, money);
+  const cheapest = options.find((o) => o.mode === rows[0]?.mode) ?? planned;
+  const asked = options.find((o) => o.mode === namedMode(question)) ?? cheapest;
+  const verdict = verdictFor(asked, planned, cheapest, people, money);
+  const title = `${leg.from.name} → ${leg.to.name} · ${groupOf(people)}`;
+  const note = "Typical door-to-door estimates. Check fares and timings before you book.";
+  return {
+    reply: {
+      source: "trip",
+      link: "route",
+      text: [verdict, "", title, ...rows.map(rowLine), "", note].join("\n"),
+      compare: { verdict, title, rows, note },
+    },
+  };
+}
+
 function routeReply(stops: Stop[]): ChatPlan {
   const lines = legsOf(stops).map((leg) => {
     const duration = leg.minutes === null ? "" : ` · about ${formatDuration(leg.minutes)}`;
-    return `${leg.from.name} → ${leg.to.name} by ${MODE_LABEL[leg.mode].toLowerCase()}${duration}`;
+    return `- ${leg.from.name} → ${leg.to.name} by ${MODE_LABEL[leg.mode].toLowerCase()}${duration}`;
   });
-  return trip(lines.length ? lines.join("\n") : "Add another stop to see the legs of your route.", "route");
+  return trip(
+    lines.length
+      ? ["Your route, leg by leg:", ...lines].join("\n")
+      : "Add another stop to see the legs of your route.",
+    "route",
+  );
 }
 
 /** Trip details stay in the browser. A travel request only needs the matched stop and topic. */
@@ -136,8 +290,15 @@ export function planChat(
   const mentioned = stops.find(
     (s) => mentions(question, s.name) || mentions(question, s.name.split(",")[0] ?? ""),
   );
+  const ctx = { b: bundle, analysis, meUid, now };
+  const command = commandReply(question, ctx);
+  if (command) return acting(command);
+  if (isFairnessQuestion(question)) return acting(fairnessReply(question, ctx));
+  if (LIVE_PRICES.test(question)) return acting(fareReply(question, bundle, now));
   if (SPENDING.test(question) || BALANCE.test(question))
     return moneyReply(question, bundle, analysis, meUid, mentioned);
+  const legAnswer = legReply(question, bundle, stops);
+  if (legAnswer) return legAnswer;
   const topic = TRAVEL.find(([, pattern]) => pattern.test(question))?.[0];
   if (/\bnext stop\b/i.test(question)) return nextStopReply(stops, bundle.trip.timeZone, now);
   if (/\b(route|travel mode|how (?:are we |do we )?get there)\b/i.test(question)) return routeReply(stops);
@@ -167,7 +328,7 @@ export function travelReply(
   stop: Stop,
   topic: Topic,
   suggestions: Suggestions,
-  source: "ai" | "curated",
+  source: "ai" | "model" | "curated",
 ): ChatReply {
   const list = (items: Suggestions["see"]) => items.map((item) => `${item.name} · ${item.why}`).join("\n");
   const answers: Record<Topic, string> = {

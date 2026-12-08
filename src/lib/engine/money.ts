@@ -1,11 +1,16 @@
 import type { Currency } from "@/lib/domain/types";
 
-/** Format minor units as money, e.g. 240000 INR → "₹2,400". Whole amounts drop the decimals. */
+/**
+ * Format minor units as money, e.g. 240000 INR → "₹2,400". Whole amounts drop the decimals.
+ * `whole` rounds to the nearest rupee (or dollar…) for summaries people read at a glance; exact amounts to pay
+ * keep their paise.
+ */
 export function formatMoney(
   minor: number,
   currency: Currency | string,
-  opts: { sign?: boolean } = {},
+  opts: { sign?: boolean; whole?: boolean } = {},
 ): string {
+  if (opts.whole) minor = Math.round(minor / 100) * 100;
   const whole = minor % 100 === 0;
   const s = new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
     style: "currency",

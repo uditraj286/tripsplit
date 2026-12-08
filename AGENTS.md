@@ -19,30 +19,30 @@ What it does:
 - **Route:** stops in order (Delhi → Jaipur → Ajmer → Pushkar → Udaipur in the demo), each leg with a travel mode
   (train, metro, bus, ferry, car, flight, bike, walk), times, km and CO₂. A **3D route map** with a satellite look,
   terrain, nearby sights from Wikipedia, and **Play route**: the booked vehicle runs each leg on the ground.
-- **Expenses:** add expenses (manual, natural-language "AskBar", or receipt photo via Gemini), multi-currency with FX,
+- **Expenses:** add expenses (manual, natural-language "AskBar", or receipt photo via AI), multi-currency with FX,
   split equal / shares / exact / by stop eligibility.
 - **Balances and Settle up:** who owes whom, minimal transfers, close the trip.
 - **Overview and Insights:** dashboard (total cost, spend by stop, charts) and AI recommendations.
 
-**Core principle: "the LLM explains, the math decides."** Gemini only parses text and writes wording. Every number
+**Core principle: "the LLM explains, the math decides."** The AI (Gemini, Groq) only parses text and writes wording. Every number
 (splits, balances, settlements, FX, km, CO₂) comes from deterministic, unit-tested code in `src/lib/engine`.
 
 ---
 
 ## 2. Tech stack
 
-| Area       | Choice                                                                                        |
-| ---------- | --------------------------------------------------------------------------------------------- |
-| Framework  | **Next.js 16.5** (App Router, Turbopack), React 19. `src/proxy.ts` (not middleware) sets CSP  |
-| Language   | TypeScript strict (`noUncheckedIndexedAccess`), no `any`                                      |
-| Styling    | Tailwind 3.4 + CSS tokens in `src/app/globals.css`, lucide-react icons                        |
-| Validation | zod 4 on every boundary (API params/bodies, upstream payloads, localStorage)                  |
-| AI         | `@google/genai` (Gemini), server-side only, with local fallbacks (`lib/ai/localParse.ts`)     |
-| Data       | Firebase (Auth + Firestore) or local storage (`lib/data/localRepo.ts`), same `repo` interface |
-| Map        | MapLibre GL 5 (globe), Esri World Imagery + AWS terrarium terrain + OpenFreeMap vector        |
-| Optional   | Google Photorealistic 3D Tiles via lazy deck.gl `Tile3DLayer` (`route/photoreal.ts`)          |
-| Tests      | Vitest (`tests/unit`), Playwright + axe (`tests/e2e`)                                         |
-| Lint       | ESLint with SonarJS: cognitive complexity ≤ 15, regex complexity ≤ 20, no nested ternaries    |
+| Area       | Choice                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------- |
+| Framework  | **Next.js 16.5** (App Router, Turbopack), React 19. `src/proxy.ts` (not middleware) sets CSP      |
+| Language   | TypeScript strict (`noUncheckedIndexedAccess`), no `any`                                          |
+| Styling    | Tailwind 3.4 + CSS tokens in `src/app/globals.css`, lucide-react icons                            |
+| Validation | zod 4 on every boundary (API params/bodies, upstream payloads, localStorage)                      |
+| AI         | Gemini (`@google/genai`) for the chat, Groq for the rest (ADR-0022), server-side, local fallbacks |
+| Data       | Firebase (Auth + Firestore) or local storage (`lib/data/localRepo.ts`), same `repo` interface     |
+| Map        | MapLibre GL 5 (globe), Esri World Imagery + AWS terrarium terrain + OpenFreeMap vector            |
+| Optional   | Google Photorealistic 3D Tiles via lazy deck.gl `Tile3DLayer` (`route/photoreal.ts`)              |
+| Tests      | Vitest (`tests/unit`), Playwright + axe (`tests/e2e`)                                             |
+| Lint       | ESLint with SonarJS: cognitive complexity ≤ 15, regex complexity ≤ 20, no nested ternaries        |
 
 ---
 
@@ -67,12 +67,12 @@ npm run dev                  # the agent preview runs it on port 3300
 
 ### Environment (`.env.local`, git-ignored)
 
-| Variable                         | Notes                                                                                                                                                                                                |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Server-side only. Without them the local parsers are used                                                                                                                                            |
-| `NEXT_PUBLIC_FIREBASE_*`         | Web config. Without them everything stays on the device                                                                                                                                              |
-| `NEXT_PUBLIC_TRIPSPLIT_STORAGE`  | `local` forces local storage even with Firebase configured                                                                                                                                           |
-| `NEXT_PUBLIC_GOOGLE_MAPS_KEY`    | Optional. A standard **"AIza…"** Maps Platform key with the **Map Tiles API**, restricted to the site's referrers. Turns on the "3D city" look and widens the CSP. "AQ." keys are rejected by Google |
+| Variable                                             | Notes                                                                                                                                                                                                |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GEMINI_API_KEY`, `GROQ_API_KEY` (+ `_2`, `*_MODEL`) | Server-side only. Gemini: chat; Groq: the rest. Without them the local parsers are used                                                                                                              |
+| `NEXT_PUBLIC_FIREBASE_*`                             | Web config. Without them everything stays on the device                                                                                                                                              |
+| `NEXT_PUBLIC_TRIPSPLIT_STORAGE`                      | `local` forces local storage even with Firebase configured                                                                                                                                           |
+| `NEXT_PUBLIC_GOOGLE_MAPS_KEY`                        | Optional. A standard **"AIza…"** Maps Platform key with the **Map Tiles API**, restricted to the site's referrers. Turns on the "3D city" look and widens the CSP. "AQ." keys are rejected by Google |
 
 **Firebase project `stadiumos-ai` is shared with other apps.** In `firestore.rules`, edit **only** the block between
 `// ===== BEGIN TripSplit rules =====` and `// ===== END TripSplit rules =====`. Never replace the file, never deploy
@@ -91,7 +91,7 @@ src/
       page.tsx                  Overview dashboard
       route/                    stops, leg tickets, 3D RouteMap
       expenses/ balances/ settle/ insights/ people/
-    api/ai/{parse,receipt,suggest}  Gemini routes (rate-limited, ID-token checked)
+    api/ai/{parse,receipt,suggest}  AI routes (rate-limited, ID-token checked)
     api/fx/                     exchange rates
     api/geocode/                place search
     api/sights/                 Wikipedia GeoSearch → nearby sights (cached 24 h, coords rounded)
@@ -108,7 +108,7 @@ src/
     engine/                     money, split, allocate, balances, settle, fx, route (legs, km, CO₂), time, analysis
     domain/types.ts             Trip, Stop, Expense, Member, TravelMode…
     data/                       repo interface, localRepo, firestoreRepo, hooks, actions, demoSeed
-    ai/                         gemini client, schemas, parse/receipt/suggest/recommend, local fallbacks
+    ai/                         gemini + groq clients, ask (failover), schemas, parse/receipt/suggest/recommend, local fallbacks
     security/                   csp, http (same-origin, body cap, rate limiters), idToken, rateLimit
     map3d.ts                    looks, statuses, kmLeft, routeFeatures, spendByStop, vehicleSrc
     mapGeometry.ts              legPath (flights arc), pointAlong, bearing, headingAt, travelMs
@@ -145,7 +145,7 @@ public/img/vehicles/            side-view WebP sprites (leg badges); top/ = top-
   every trip page (`ChatLauncher`, a panel; a full sheet on phones) and the full-screen Ask TripSplit tab
   (`AssistantView`, card over a blurred photo of the next stop). Look: `.chat-*` in `globals.css`, orb `ChatOrb`.
 - Routing (`planChat`): money, balances, route and next stop are answered locally and exactly; stop ideas use
-  `/api/ai/suggest`; every other question goes to `/api/ai/chat` (Gemini + Google Search) with a facts sheet from
+  `/api/ai/suggest`; every other question goes to `/api/ai/chat` (Gemini, Google Search only for today's questions, Groq backup) with a facts sheet from
   `lib/ai/chatFacts.ts`. Names never leave the browser: travelers become "Traveler 1…n" in the facts, the question
   and the history, and `restoreNames` puts them back in the reply. See ADR-0014.
 
@@ -232,3 +232,19 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

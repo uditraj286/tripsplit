@@ -8,6 +8,12 @@ import { Dialog } from "@/components/ui/Dialog";
 import { AiThinking } from "@/components/ai/AiThinking";
 import { runInBackground } from "@/lib/async";
 
+const IDEAS_SOURCE: Record<TravelIdeas["source"], string> = {
+  ai: "Live from a web search. Check opening times before you go.",
+  model: "Suggested by the AI model. Check opening times before you go.",
+  curated: "From TripSplit’s travel notes.",
+};
+
 /** One request per place and stay length, shared by hover-prefetch and the dialog, so opening feels instant. */
 const pending = new Map<string, Promise<TravelIdeas>>();
 function fetchIdeas(place: string, days: number): Promise<TravelIdeas> {
@@ -15,7 +21,7 @@ function fetchIdeas(place: string, days: number): Promise<TravelIdeas> {
   let p = pending.get(key);
   if (!p) {
     p = getTravelIdeas(place, days).then((result) => {
-      if (result.source === "curated") pending.delete(key);
+      if (result.source !== "ai") pending.delete(key);
       return result;
     });
     pending.set(key, p);
@@ -107,11 +113,7 @@ export function StopIdeas({
             <p className="text-label">
               <b>Tip:</b> {data.data.tip}
             </p>
-            <p className="text-caption text-muted">
-              {data.source === "ai"
-                ? "AI travel suggestions. Check opening times before you go."
-                : "From TripSplit’s travel notes."}
-            </p>
+            <p className="text-caption text-muted">{IDEAS_SOURCE[data.source]}</p>
           </div>
         )}
       </Dialog>

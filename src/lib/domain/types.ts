@@ -50,6 +50,12 @@ export const tripSchema = z.object({
   createdAt: epochMs,
   closedAt: epochMs.nullable(),
   budgets: z.partialRecord(z.enum(CATEGORIES), minor).default({}),
+  /** Secret for the read-only family page (`/family/<token>`). Null or missing = family link off. */
+  familyToken: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{20,40}$/)
+    .nullable()
+    .optional(),
   rev: z.number().int().min(0),
 });
 export type Trip = z.infer<typeof tripSchema>;
@@ -154,3 +160,29 @@ export interface Transfer {
   to: string;
   amount: number;
 }
+
+/**
+ * A fare someone saw (or the live scan found) for one leg, per person in minor units (ADR-0018).
+ * `legKey` is "<fromStopId>><toStopId>". Shared with the whole group; never edited, only added.
+ */
+export const priceSchema = z.object({
+  id,
+  legKey: z.string().min(3).max(130),
+  source: text(40).min(1),
+  mode: z.enum(MODES),
+  perPerson: z.number().int().min(1).max(100_000_000),
+  at: epochMs,
+  by: z.enum(["scan", "seen"]),
+  url: z.string().url().max(300).optional(),
+});
+export type PriceObs = z.infer<typeof priceSchema>;
+
+/** "Tell us when it drops under this", one per leg, settable by any member. */
+export const priceTargetSchema = z.object({
+  id,
+  legKey: z.string().min(3).max(130),
+  kind: z.literal("target"),
+  perPerson: z.number().int().min(1).max(100_000_000),
+  at: epochMs,
+});
+export type PriceTarget = z.infer<typeof priceTargetSchema>;

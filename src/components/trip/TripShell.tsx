@@ -19,6 +19,7 @@ import { JoinGate } from "@/components/trip/JoinGate";
 import { QuickAddShortcut } from "@/components/trip/QuickAddShortcut";
 import { TripChatProvider } from "@/components/ai/chat/useTripChat";
 import { ChatLauncher } from "@/components/ai/chat/ChatLauncher";
+import { useFamilySync } from "@/components/trip/useFamilySync";
 
 type Sheet = { kind: "add"; seed?: ExpenseDraftSeed } | { kind: "edit"; id: string } | null;
 
@@ -30,6 +31,7 @@ export function TripShell({ tripId, children }: { tripId: string; children: Reac
   const [sheet, setSheet] = useState<Sheet>(null);
   const bundle = state.status === "ready" ? state.bundle : null;
   const analysis = useMemo(() => (bundle ? analyse(bundle) : null), [bundle]);
+  useFamilySync(bundle, !!me && !!bundle?.members.some((m) => m.uid === me.uid));
 
   const ctx = useMemo<TripCtx | null>(() => {
     if (!bundle || !me || !analysis) return null;

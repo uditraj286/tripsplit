@@ -16,7 +16,10 @@ export function PlaceCard({
   badge,
   meta,
   chip,
+  priority = false,
 }: {
+  /** Load the photo first: set on the first card, which is often the largest thing on screen. */
+  priority?: boolean;
   photo: TravelPhoto;
   title: string;
   badge?: ReactNode;
@@ -26,7 +29,7 @@ export function PlaceCard({
   return (
     <div className="glass-card h-full overflow-hidden rounded-card transition group-hover:-translate-y-0.5 group-hover:shadow-float">
       <div className="relative m-2 mb-0 aspect-[16/10] overflow-hidden rounded-[18px] bg-subtle">
-        <TravelImage photo={photo} sizes="(max-width: 640px) 80vw, 19rem" />
+        <TravelImage photo={photo} sizes="(max-width: 640px) 80vw, 19rem" priority={priority} />
       </div>
       <div className="space-y-1.5 p-4">
         <div className="flex items-start justify-between gap-2">
@@ -61,12 +64,13 @@ export function StatusBadge({ open }: { open: boolean }) {
 }
 
 /** One of your trips, as a District-style card that opens the trip. */
-export function TripCard({ trip: t }: { trip: TripSummary }) {
+export function TripCard({ trip: t, priority = false }: { trip: TripSummary; priority?: boolean }) {
   const days = daysBetween(t.startDate, t.endDate) + 1;
   return (
     <Link href={`/t/${t.id}`} className="group block h-full rounded-[18px]">
       <PlaceCard
         photo={placePhoto(t.destination) ?? SKY_PHOTO}
+        priority={priority}
         title={t.name}
         badge={<StatusBadge open={t.status === "open"} />}
         meta={[

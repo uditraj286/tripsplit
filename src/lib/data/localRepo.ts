@@ -6,16 +6,20 @@ import {
   expenseSchema,
   memberSchema,
   paymentSchema,
+  priceSchema,
+  priceTargetSchema,
   stopSchema,
   tripSchema,
   type TripBundle,
 } from "@/lib/domain/types";
 import { newId } from "@/lib/ids";
+import { familyViewSchema, type FamilyView } from "@/lib/engine/family";
 import {
   ConflictError,
   NotAllowedError,
   type BundleListener,
   type Me,
+  type TripPrices,
   type TripRepo,
   type TripSummary,
 } from "@/lib/data/repo";
@@ -33,6 +37,10 @@ const PREFIX = "tripsplit.local.";
 const tripKey = (id: string) => `${PREFIX}trip.${id}`;
 const INDEX = `${PREFIX}index`;
 const ME = "tripsplit.local.me";
+const familyKey = (token: string) => `${PREFIX}family.${token}`;
+const pricesKey = (tripId: string) => `${PREFIX}prices.${tripId}`;
+const pricesSchema = z.object({ prices: z.array(priceSchema), targets: z.array(priceTargetSchema) });
+const MAX_PRICES = 300;
 
 /**
  * Local adapter: trips live in this browser's localStorage, and every tab gets live updates through a
@@ -221,5 +229,60 @@ export class LocalRepo implements TripRepo {
     await this.mutate(tripId, (b) => {
       b.activity = [activity, ...b.activity].slice(0, 100);
     });
+  }
+
+  async publishFamily(token: string, view: FamilyView) {
+    this.store.setItem(familyKey(token), JSON.stringify(familyViewSchema.parse(view)));
+    this.notify();
+  }
+
+  async removeFamily(token: string) {
+    this.store.removeItem(familyKey(token));
+    this.notify();
+  }
+
+  subscribeFamily(token: string, listener: (view: FamilyView | null, error?: Error) => void) {
+    const run = () => {
+      const raw = this.store.getItem(familyKey(token));
+      const parsed = raw ? familyViewSchema.safeParse(JSON.parse(raw)) : null;
+      listener(parsed?.success ? parsed.data : null);
+    };
+    this.listeners.add(run);
+    queueMicrotask(run);
+    return () => void this.listeners.delete(run);
+  }
+
+  private readPrices(tripId: string): TripPrices {
+    const raw = this.store.getItem(pricesKey(tripId));
+    const parsed = raw ? pricesSchema.safeParse(JSON.parse(raw)) : null;
+    return parsed?.success ? parsed.data : { prices: [], targets: [] };
+  }
+
+  private writePrices(tripId: string, next: TripPrices) {
+    this.store.setItem(pricesKey(tripId), JSON.stringify(next));
+    this.notify();
+  }
+
+  subscribePrices(tripId: string, listener: (prices: TripPrices) => void) {
+    const run = () => listener(this.readPrices(tripId));
+    this.listeners.add(run);
+    queueMicrotask(run);
+    return () => void this.listeners.delete(run);
+  }
+
+  async addPrice(tripId: string, price: TripPrices["prices"][number]) {
+    if (!this.read(tripId)) throw new NotAllowedError("This trip isn't on this device.");
+    const cur = this.readPrices(tripId);
+    const prices = [...cur.prices.filter((p) => p.id !== priceSchema.parse(price).id), price].slice(
+      -MAX_PRICES,
+    );
+    this.writePrices(tripId, { ...cur, prices });
+  }
+
+  async setTarget(tripId: string, target: TripPrices["targets"][number]) {
+    if (!this.read(tripId)) throw new NotAllowedError("This trip isn't on this device.");
+    const cur = this.readPrices(tripId);
+    const t = priceTargetSchema.parse(target);
+    this.writePrices(tripId, { ...cur, targets: [...cur.targets.filter((x) => x.legKey !== t.legKey), t] });
   }
 }

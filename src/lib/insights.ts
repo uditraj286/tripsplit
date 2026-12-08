@@ -12,6 +12,13 @@ export interface Insight {
 }
 
 function settleInsight(a: TripAnalysis): Insight {
+  if (a.settlement.length === 0)
+    return {
+      id: "settle",
+      big: "₹0",
+      headline: "owed between friends.",
+      body: "Every bill has been paid back. New bills will show up here as soon as they are added.",
+    };
   const saved = a.naiveTransfers - a.settlement.length;
   return {
     id: "settle",
@@ -25,7 +32,7 @@ function settleInsight(a: TripAnalysis): Insight {
 }
 
 /**
- * Plain-language observations, computed by code from the trip's numbers. (Gemini may only re-word these;
+ * Plain-language observations, computed by code from the trip's numbers. (The AI model may only re-word these;
  * it never produces a number.) Ordered from most to least useful.
  */
 export function buildInsights(b: TripBundle, a: TripAnalysis): Insight[] {

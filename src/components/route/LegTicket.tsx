@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { MODES, type Stop } from "@/lib/domain/types";
 import { formatDuration, type Leg } from "@/lib/engine/route";
 import { formatDate } from "@/lib/datetime";
@@ -74,29 +75,39 @@ export function LegTicket({
           <label htmlFor={selectId} className="sr-only">
             How to get from {leg.from.name} to {to.name}
           </label>
-          <select
-            id={selectId}
-            disabled={!editable}
-            value={to.modeIn}
-            onChange={(e) => onMode(e.target.value as Stop["modeIn"])}
-            className="glass-chip min-h-8 rounded-full px-3 text-caption font-medium disabled:opacity-100"
-          >
-            {MODES.map((m) => (
-              <option key={m} value={m}>
-                {MODE_LABEL[m]}
-              </option>
-            ))}
-          </select>
+          <span className="glass-chip relative inline-flex min-h-9 items-center rounded-full">
+            <Icon size={15} aria-hidden="true" className="pointer-events-none absolute left-3 text-accent" />
+            <select
+              id={selectId}
+              disabled={!editable}
+              value={to.modeIn}
+              onChange={(e) => onMode(e.target.value as Stop["modeIn"])}
+              className="min-h-9 cursor-pointer appearance-none rounded-full bg-transparent pl-8 pr-8 [field-sizing:content] text-caption font-medium text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-default disabled:opacity-100"
+            >
+              {MODES.map((m) => (
+                <option key={m} value={m}>
+                  {MODE_LABEL[m]}
+                </option>
+              ))}
+            </select>
+            {editable && (
+              <ChevronDown
+                size={15}
+                aria-hidden="true"
+                className="pointer-events-none absolute right-3 text-muted"
+              />
+            )}
+          </span>
         </div>
 
-        <div className="mt-4 grid grid-cols-[1fr_auto_1fr] items-end gap-3">
+        <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2 sm:gap-3">
           <End
             align="left"
             code={placeCode(leg.from.name)}
             name={leg.from.name}
             time={timeOf(leaves, timeZone)}
           />
-          <div className="flex min-w-[5.5rem] flex-col items-center pb-5 text-muted sm:min-w-[9rem]">
+          <div className="flex min-w-[5rem] flex-col items-center pb-5 text-muted sm:min-w-[6.5rem] xl:min-w-[9rem]">
             <Icon size={20} className="text-ink" aria-hidden="true" />
             <span aria-hidden="true" className="mt-1 flex w-full items-center gap-1">
               <span className="h-1.5 w-1.5 rounded-full bg-ink" />
@@ -104,7 +115,7 @@ export function LegTicket({
               <span className="h-1.5 w-1.5 rounded-full bg-ink" />
             </span>
             {leg.minutes !== null && (
-              <span className="mt-1 text-caption">Duration: {formatDuration(leg.minutes)}</span>
+              <span className="mt-1 whitespace-nowrap text-caption">{formatDuration(leg.minutes)}</span>
             )}
           </div>
           <End align="right" code={placeCode(to.name)} name={to.name} time={timeOf(arrives, timeZone)} />
@@ -137,7 +148,7 @@ function End({
       <p className="text-caption text-muted">{time ?? " "}</p>
       <p
         aria-hidden="true"
-        className="font-display text-[2rem] font-semibold leading-none tracking-tight sm:text-[2.4rem]"
+        className="font-display text-[1.75rem] font-semibold leading-none tracking-tight xl:text-[2.4rem]"
       >
         {code}
       </p>

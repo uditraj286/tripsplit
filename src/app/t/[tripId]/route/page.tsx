@@ -14,6 +14,11 @@ import { StopForm } from "@/components/route/StopForm";
 import { StopIdeas } from "@/components/route/StopIdeas";
 import type { Stop } from "@/lib/domain/types";
 import { LegTicket } from "@/components/route/LegTicket";
+import { LegSwap } from "@/components/route/LegSwap";
+import { LegPrices } from "@/components/route/LegPrices";
+import { BookedPrompt } from "@/components/route/BookedPrompt";
+import { TripCostCard } from "@/components/route/TripCostCard";
+import { TipStrip } from "@/components/ai/TipStrip";
 import { insertStop, moveStop, removeStop, updateStop, type StopDraft } from "@/lib/data/actions";
 import { ConflictError } from "@/lib/data/repo";
 import { legsOf, orderStops } from "@/lib/engine/route";
@@ -70,6 +75,11 @@ export default function RoutePage() {
     return run(() => updateStop(bundle, me, editing.stop, d), "Stop saved");
   };
 
+  const changeMode = (s: Stop) => (mode: Stop["modeIn"]) =>
+    run(
+      () => updateStop(bundle, me, s, { modeIn: mode }),
+      `Now travelling to ${s.name} by ${MODE_LABEL[mode].toLowerCase()}`,
+    );
   const insertAt = (index: number) => setEditing({ kind: "insert", index });
   const showOnMap = (id: string) => {
     setSelected(id);
@@ -82,7 +92,9 @@ export default function RoutePage() {
 
   return (
     <>
-      <PageHeader title="Route" />
+      <PageHeader title="Route" hint="Your stops in order, how you travel between them, and ways to save." />
+      <TipStrip page="route" className="mb-5" />
+      <BookedPrompt />
       <div className="grid gap-5 lg:grid-cols-5">
         <Card id="stops" title={`${ordered.length} stops`} className="lg:col-span-3">
           <div className="-mt-2 mb-5 flex flex-wrap items-center justify-between gap-3">
@@ -107,12 +119,23 @@ export default function RoutePage() {
                         timeZone={bundle.trip.timeZone}
                         editable={open && !busy}
                         active={playingTo === s.id}
-                        onMode={(mode) =>
-                          run(
-                            () => updateStop(bundle, me, s, { modeIn: mode }),
-                            `Now travelling to ${s.name} by ${MODE_LABEL[mode].toLowerCase()}`,
-                          )
-                        }
+                        onMode={changeMode(s)}
+                      />
+                      <LegPrices
+                        tripId={bundle.trip.id}
+                        editable={open && !busy}
+                        onMode={changeMode(s)}
+                        leg={leg}
+                        members={bundle.members}
+                        currency={bundle.trip.currency}
+                        timeZone={bundle.trip.timeZone}
+                      />
+                      <LegSwap
+                        leg={leg}
+                        members={bundle.members}
+                        currency={bundle.trip.currency}
+                        editable={open && !busy}
+                        onMode={changeMode(s)}
                       />
                       <div className="mt-3">
                         <InsertButton
@@ -234,7 +257,7 @@ export default function RoutePage() {
             />
           </div>
         </Card>
-        {wide && (
+        {wide && !mapOpen && (
           <div className="lg:col-span-2">
             <div className="sticky top-36 space-y-3">
               <RouteMap
@@ -245,6 +268,7 @@ export default function RoutePage() {
                 onPlayLeg={setPlayingTo}
                 spend={spend}
                 currency={bundle.trip.currency}
+                onExpand={() => setMapOpen(true)}
                 className="h-[calc(100dvh-13rem)] min-h-[420px]"
               />
               <MapKey />
@@ -252,7 +276,8 @@ export default function RoutePage() {
           </div>
         )}
       </div>
-      <Dialog open={mapOpen && !wide} onClose={() => setMapOpen(false)} title="Route map" full>
+      <TripCostCard />
+      <Dialog open={mapOpen} onClose={() => setMapOpen(false)} title="Route map" full>
         {mapOpen && (
           <>
             <RouteMap

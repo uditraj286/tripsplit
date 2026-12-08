@@ -24,3 +24,10 @@ export function dateRange(start: string, end: string): string[] {
 
 /** "Day 3" label for a date inside the trip (Day 1 = start date). */
 export const dayNumber = (start: string, date: string): number => daysBetween(start, date) + 1;
+
+/** Heading for a date: "Day 3" inside the trip, "Before the trip" or "After the trip" outside its dates. */
+export function tripDayTitle(start: string, end: string, date: string): string {
+  if (date < start) return "Before the trip";
+  if (date > end) return "After the trip";
+  return `Day ${dayNumber(start, date)}`;
+}

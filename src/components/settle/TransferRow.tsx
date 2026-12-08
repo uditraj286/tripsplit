@@ -13,7 +13,7 @@ import { btn } from "@/components/ui/buttons";
 import { messageOf, useToast } from "@/components/ui/Toast";
 
 /** One payment in the plan: who pays whom, with UPI / QR and "mark as paid". */
-export function TransferRow({ t }: { t: Transfer }) {
+export function TransferRow({ t, step, of }: { t: Transfer; step?: number; of?: number }) {
   const { bundle, me } = useTripCtx();
   const toast = useToast();
   const [qr, setQr] = useState<string | null>(null);
@@ -43,16 +43,25 @@ export function TransferRow({ t }: { t: Transfer }) {
       className={`relative overflow-hidden rounded-2xl border bg-surface p-4 pl-5 shadow-card ${involved ? "border-accent/40" : "border-line"}`}
     >
       {involved && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-accent" />}
-      {tag && (
-        <p className={`mb-2 inline-flex rounded-md px-2 py-0.5 text-caption font-semibold ${tag.tone}`}>
-          {tag.text}
-        </p>
-      )}
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        {step && of && of > 1 && (
+          <span className="text-caption font-medium text-muted">
+            Payment {step} of {of}
+          </span>
+        )}
+        {tag && (
+          <span className={`inline-flex rounded-md px-2 py-0.5 text-caption font-semibold ${tag.tone}`}>
+            {tag.text}
+          </span>
+        )}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {from && <Avatar name={from.name} color={from.color} size={36} label={false} />}
           <span className="font-medium">{t.from === me.uid ? "You" : from?.name}</span>
-          <ArrowRight size={16} className="shrink-0 text-muted" aria-label="pays" />
+          <span className="inline-flex items-center gap-1 text-label text-muted">
+            {t.from === me.uid ? "pay" : "pays"} <ArrowRight size={14} aria-hidden="true" />
+          </span>
           {to && <Avatar name={to.name} color={to.color} size={36} label={false} />}
           <span className="font-medium">{t.to === me.uid ? "you" : to?.name}</span>
         </div>

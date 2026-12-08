@@ -8,7 +8,7 @@ function mayBecomeMarker(start: string): boolean {
 }
 
 /**
- * Convert model output to clean plain text. Gemini is asked not to use markdown, but models still slip in
+ * Convert model output to clean plain text. The model is asked not to use markdown, but models still slip in
  * `**bold**`, `# headings` or `* bullets`; users should never see the raw symbols.
  */
 export function toPlainText(input: string, { atLineStart = true } = {}): string {

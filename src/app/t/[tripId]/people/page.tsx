@@ -6,6 +6,7 @@ import QRCode from "qrcode";
 import { useTripCtx } from "@/components/trip/TripContext";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
+import { FamilyLinkCard } from "@/components/trip/FamilyLinkCard";
 import { Dialog } from "@/components/ui/Dialog";
 import { Avatar } from "@/components/ui/Avatar";
 import { ErrorNote } from "@/components/ui/States";
@@ -43,7 +44,7 @@ export default function PeoplePage() {
 
   return (
     <>
-      <PageHeader title="People" />
+      <PageHeader title="People" hint="Who is on the trip. Invite friends, or mark someone as left." />
       <div className="grid gap-5 lg:grid-cols-3">
         <Card
           id="members"
@@ -162,6 +163,7 @@ export default function PeoplePage() {
               Copy invite link
             </button>
           </Card>
+          <FamilyLinkCard />
           {admin && <TripSettings />}
         </div>
       </div>

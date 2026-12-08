@@ -80,6 +80,16 @@ service cloud.firestore {
     function tsOpen(tripId) { return get(tsTrip(tripId)).data.status == 'open'; }
     function tsMoney(v) { return v is int && v >= 0 && v <= 1000000000; }
     function tsStr(v, max) { return v is string && v.size() <= max; }
+    function tsPriceOk(d) {
+      return d.perPerson is int && d.perPerson > 0 && d.perPerson <= 100000000
+        && tsStr(d.legKey, 130) && d.at is int
+        && (
+          (d.keys().hasOnly(['id', 'legKey', 'kind', 'perPerson', 'at']) && d.kind == 'target')
+          || (d.keys().hasOnly(['id', 'legKey', 'source', 'mode', 'perPerson', 'at', 'by', 'url'])
+            && tsStr(d.source, 40) && d.by in ['scan', 'seen'] && tsStr(d.mode, 10)
+            && (!('url' in d) || tsStr(d.url, 300)))
+        );
+    }
     function tsIsPerson(tripId, uid) { return exists(tsMemberDoc(tripId, uid)); }
 
     match /tripsplit_invites/{code} {
@@ -88,6 +98,21 @@ service cloud.firestore {
       allow create: if tsSignedIn() && request.resource.data.keys().hasOnly(['tripId'])
         && getAfter(tsTrip(request.resource.data.tripId)).data.createdBy == request.auth.uid
         && getAfter(tsTrip(request.resource.data.tripId)).data.joinCode == code;
+    }
+
+    // Family view: read-only trip progress for relatives. The secret doc id is the capability: anyone holding the
+    // link may get this one doc (never list). Only members of the trip it belongs to may write it, and only while
+    // the trip's familyToken is this id. It carries route and first names only: no money or contact details.
+    match /tripsplit_family/{token} {
+      allow get: if true;
+      allow create, update: if tsIsMember(request.resource.data.tripId)
+        && (resource == null || resource.data.tripId == request.resource.data.tripId)
+        && get(tsTrip(request.resource.data.tripId)).data.familyToken == token
+        && request.resource.data.keys().hasOnly(['tripId', 'name', 'origin', 'destination', 'startDate', 'endDate', 'timeZone', 'stops', 'travellers', 'updatedAt'])
+        && request.resource.data.stops is list && request.resource.data.stops.size() <= 40
+        && request.resource.data.travellers is list && request.resource.data.travellers.size() <= 50
+        && tsStr(request.resource.data.name, 60);
+      allow delete: if tsIsAdmin(resource.data.tripId);
     }
 
     match /tripsplit_trips/{tripId} {
@@ -102,7 +127,7 @@ service cloud.firestore {
       // Admins edit settings and close/reopen; the revision must move forward by exactly one.
       allow update: if (tsIsAdmin(tripId)
           && request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['name', 'origin', 'destination', 'startDate', 'endDate', 'budgets', 'status', 'closedAt', 'rev', 'memberIds'])
+               .hasOnly(['name', 'origin', 'destination', 'startDate', 'endDate', 'budgets', 'status', 'closedAt', 'rev', 'memberIds', 'familyToken'])
           && request.resource.data.rev == resource.data.rev + 1)
         // Anyone joining adds only themselves, and only with a member doc that carries the right join code.
         || (tsSignedIn()
@@ -163,6 +188,16 @@ service cloud.firestore {
           && request.resource.data.createdBy == request.auth.uid;
         allow delete: if tsIsMember(tripId);
         allow update: if false;
+      }
+
+      // Price tracker (ADR-0018): fares people saw or the live scan found, plus one price alert per leg.
+      // Fares are add-only; an alert doc ("target_...") may be replaced by any member; admins may delete.
+      match /prices/{priceId} {
+        allow read: if tsIsMember(tripId);
+        allow create: if tsIsMember(tripId) && request.resource.data.id == priceId && tsPriceOk(request.resource.data);
+        allow update: if tsIsMember(tripId) && priceId.matches('^target_.*') && request.resource.data.id == priceId
+          && tsPriceOk(request.resource.data);
+        allow delete: if tsIsAdmin(tripId);
       }
 
       match /activity/{activityId} {

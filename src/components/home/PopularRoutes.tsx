@@ -39,6 +39,7 @@ export function PopularRoutes({
         >
           <PlaceCard
             photo={placePhoto("Pushkar") ?? SKY_PHOTO}
+            priority
             title="Rajasthan circuit"
             badge={
               <span className="shrink-0 rounded-md bg-accent px-2 py-0.5 text-caption font-semibold text-onaccent">

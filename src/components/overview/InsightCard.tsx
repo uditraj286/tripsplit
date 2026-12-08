@@ -6,7 +6,7 @@ import { useTripCtx } from "@/components/trip/TripContext";
 import { buildInsights } from "@/lib/insights";
 
 /**
- * The reference's gradient "Insights" card. The facts and numbers come from code; when Gemini is available it
+ * The reference's gradient "Insights" card. The facts and numbers come from code; when the AI model is available it
  * may re-phrase the supporting sentence (and must keep the same numbers), otherwise the code's wording is used.
  */
 export function InsightCard() {

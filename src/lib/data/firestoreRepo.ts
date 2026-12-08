@@ -25,29 +25,37 @@ import {
   expenseSchema,
   memberSchema,
   paymentSchema,
+  priceSchema,
+  priceTargetSchema,
   stopSchema,
   tripSchema,
   type Activity,
   type Expense,
   type Member,
   type Payment,
+  type PriceObs,
+  type PriceTarget,
   type Stop,
   type Trip,
   type TripBundle,
 } from "@/lib/domain/types";
 import type { FirebaseHandles } from "@/lib/firebase/client";
+import { familyViewSchema, type FamilyView } from "@/lib/engine/family";
 import { logWarn } from "@/lib/log";
+import { runInBackground } from "@/lib/async";
 import {
   ConflictError,
   NotAllowedError,
   type BundleListener,
   type Me,
+  type TripPrices,
   type TripRepo,
   type TripSummary,
 } from "@/lib/data/repo";
 
 export const TRIPS = "tripsplit_trips";
 export const INVITES = "tripsplit_invites";
+export const FAMILY = "tripsplit_family";
 const NAME_KEY = "tripsplit.name";
 
 /** Real accounts that may read the trip. Guest members (added by an admin, no account) are not listed. */
@@ -67,6 +75,28 @@ function parseAll<T>(
     else logWarn("firestore", `Skipped malformed ${idField} doc: ${r.error.issues[0]?.message ?? ""}`);
   }
   return out;
+}
+
+/**
+ * How long a write waits for the server before the app moves on. Firestore has already saved the write in this
+ * browser's cache, so screens update at once and it syncs in the background. A quick rejection (such as a rules
+ * error) still throws; a later one is logged. Without this, a write could hang for a long time when another
+ * TripSplit tab owns the connection and Chrome has slowed it down in the background.
+ */
+const ACK_WAIT_MS = 800;
+
+export async function sent(write: Promise<unknown>, ms = ACK_WAIT_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<"late">((resolve) => {
+    timer = setTimeout(() => resolve("late"), ms);
+  });
+  try {
+    const result = await Promise.race([write.then(() => "ok" as const), late]);
+    if (result === "late")
+      write.catch((e: unknown) => logWarn("firestore", e instanceof Error ? e.message : "Write failed"));
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export class FirestoreRepo implements TripRepo {
@@ -97,7 +127,8 @@ export class FirestoreRepo implements TripRepo {
   async setMyName(name: string): Promise<Me> {
     const u = await this.user();
     localStorage.setItem(NAME_KEY, name);
-    await updateProfile(u, { displayName: name }).catch(() => undefined);
+    // The account name syncs in the background; the app uses the saved name straight away.
+    runInBackground(updateProfile(u, { displayName: name }));
     return { uid: u.uid, name };
   }
 
@@ -109,7 +140,34 @@ export class FirestoreRepo implements TripRepo {
     return collection(this.db, TRIPS, tripId, name);
   }
 
-  subscribeTrip(tripId: string, listener: BundleListener) {
+  /** Trips created on this device whose write the server hasn't confirmed yet. */
+  private readonly creating = new Map<string, Promise<void>>();
+
+  /**
+   * Listen to a trip. A trip created a moment ago may still be on its way to the server, which then refuses the
+   * listen because it doesn't know you're a member yet. In that case we listen again once the write lands, instead
+   * of showing the join screen to the person who made the trip.
+   */
+  subscribeTrip(tripId: string, listener: BundleListener): () => void {
+    let stop = this.listenTrip(tripId, (bundle, error) => {
+      const pending = error instanceof NotAllowedError ? this.creating.get(tripId) : undefined;
+      if (!pending) return listener(bundle, error);
+      stop();
+      let cancelled = false;
+      stop = () => {
+        cancelled = true;
+      };
+      pending.then(
+        () => {
+          if (!cancelled) stop = this.listenTrip(tripId, listener);
+        },
+        () => !cancelled && listener(null, error),
+      );
+    });
+    return () => stop();
+  }
+
+  private listenTrip(tripId: string, listener: BundleListener): () => void {
     const parts: Partial<TripBundle> & { loaded: Set<string> } = { loaded: new Set() };
     const KEYS = ["trip", "members", "stops", "expenses", "payments", "activity"] as const;
     const emit = () => {
@@ -226,7 +284,14 @@ export class FirestoreRepo implements TripRepo {
     for (const e of b.expenses) batch.set(doc(this.sub(id, "expenses"), e.id), e);
     for (const p of b.payments) batch.set(doc(this.sub(id, "payments"), p.id), p);
     for (const a of b.activity) batch.set(doc(this.sub(id, "activity"), a.id), a);
-    await batch.commit();
+    const write = batch.commit();
+    // Until the server has the trip, listening to it is refused ("not a member"). subscribeTrip waits for this.
+    this.creating.set(id, write);
+    write.then(
+      () => this.creating.delete(id),
+      () => this.creating.delete(id),
+    );
+    await sent(write);
     return id;
   }
 
@@ -275,7 +340,7 @@ export class FirestoreRepo implements TripRepo {
   ) {
     const ref = doc(this.sub(tripId, name), data.id);
     if (baseRev === null) {
-      await setDoc(ref, { ...data, rev: 0 });
+      await sent(setDoc(ref, { ...data, rev: 0 }));
       return;
     }
     await runTransaction(this.db, async (tx) => {
@@ -291,7 +356,7 @@ export class FirestoreRepo implements TripRepo {
   }
 
   async deleteStop(tripId: string, stopId: string) {
-    await deleteDoc(doc(this.sub(tripId, "stops"), stopId));
+    await sent(deleteDoc(doc(this.sub(tripId, "stops"), stopId)));
   }
 
   saveExpense(tripId: string, expense: Expense, baseRev: number | null) {
@@ -299,18 +364,109 @@ export class FirestoreRepo implements TripRepo {
   }
 
   async deleteExpense(tripId: string, expenseId: string) {
-    await deleteDoc(doc(this.sub(tripId, "expenses"), expenseId));
+    await sent(deleteDoc(doc(this.sub(tripId, "expenses"), expenseId)));
   }
 
   async addPayment(tripId: string, payment: Payment) {
-    await setDoc(doc(this.sub(tripId, "payments"), payment.id), payment);
+    await sent(setDoc(doc(this.sub(tripId, "payments"), payment.id), payment));
   }
 
   async deletePayment(tripId: string, paymentId: string) {
-    await deleteDoc(doc(this.sub(tripId, "payments"), paymentId));
+    await sent(deleteDoc(doc(this.sub(tripId, "payments"), paymentId)));
+  }
+
+  /** Trips where the database refused a price: shown as a notice instead of prices silently vanishing. */
+  private readonly priceBlocked = new Map<string, Set<() => void>>();
+
+  private refusePrices(tripId: string, e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    logWarn("firestore", msg);
+    if (!msg.includes("permission")) return;
+    const set = this.priceBlocked.get(tripId) ?? new Set();
+    this.priceBlocked.set(tripId, set);
+    set.forEach((notify) => notify());
+  }
+
+  subscribePrices(tripId: string, listener: (prices: TripPrices) => void) {
+    let unsub = () => {};
+    let cancelled = false;
+    let last: TripPrices = { prices: [], targets: [] };
+    const onBlocked = () => {
+      last = { ...last, blocked: true };
+      listener(last);
+    };
+    const watchers = this.priceBlocked.get(tripId) ?? new Set();
+    watchers.add(onBlocked);
+    this.priceBlocked.set(tripId, watchers);
+    this.user().then(
+      () => {
+        if (cancelled) return;
+        // The newest 300 are plenty for a trip; older ones only matter for the trend, which they barely move.
+        unsub = onSnapshot(
+          query(this.sub(tripId, "prices"), orderBy("at", "desc"), limit(300)),
+          (s) => {
+            const targets = s.docs.filter((d) => d.data().kind === "target");
+            const prices = s.docs.filter((d) => d.data().kind !== "target");
+            last = {
+              prices: parseAll(priceSchema, prices, "id"),
+              targets: parseAll(priceTargetSchema, targets, "id"),
+              blocked: last.blocked,
+            };
+            listener(last);
+          },
+          (e) => {
+            // Until the rules for prices are deployed, the tracker still works with an empty history.
+            logWarn("firestore", e.message);
+            listener({ prices: [], targets: [], blocked: e.message.includes("permission") });
+          },
+        );
+      },
+      () => listener({ prices: [], targets: [] }),
+    );
+    return () => {
+      cancelled = true;
+      watchers.delete(onBlocked);
+      unsub();
+    };
+  }
+
+  async addPrice(tripId: string, price: PriceObs) {
+    const p = priceSchema.parse(price);
+    const write = setDoc(doc(this.sub(tripId, "prices"), p.id), p);
+    write.catch((e: unknown) => this.refusePrices(tripId, e));
+    await sent(write);
+  }
+
+  async setTarget(tripId: string, target: PriceTarget) {
+    const t = priceTargetSchema.parse(target);
+    const write = setDoc(doc(this.sub(tripId, "prices"), t.id), t);
+    write.catch((e: unknown) => this.refusePrices(tripId, e));
+    await sent(write);
   }
 
   async log(tripId: string, activity: Activity) {
-    await setDoc(doc(this.sub(tripId, "activity"), activity.id), activity);
+    await sent(setDoc(doc(this.sub(tripId, "activity"), activity.id), activity));
+  }
+
+  async publishFamily(token: string, view: FamilyView) {
+    await this.user();
+    await setDoc(doc(this.db, FAMILY, token), familyViewSchema.parse(view));
+  }
+
+  async removeFamily(token: string) {
+    await this.user();
+    await deleteDoc(doc(this.db, FAMILY, token));
+  }
+
+  /** No sign-in: the rules let anyone get one family doc by its secret id (never list). */
+  subscribeFamily(token: string, listener: (view: FamilyView | null, error?: Error) => void) {
+    return onSnapshot(
+      doc(this.db, FAMILY, token),
+      (s) => {
+        const parsed = s.exists() ? familyViewSchema.safeParse(s.data()) : null;
+        listener(parsed?.success ? parsed.data : null);
+      },
+      (err) => listener(null, err),
+    );
   }
 }

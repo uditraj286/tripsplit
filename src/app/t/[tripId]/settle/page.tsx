@@ -23,7 +23,10 @@ const CLOSE_CONFIRM =
 export default function SettlePage() {
   return (
     <>
-      <PageHeader title="Settle up" />
+      <PageHeader
+        title="Settle up"
+        hint="The fewest payments that clear every debt. Pay, then tap Mark as paid."
+      />
       <ClosedBanner />
       <div className="grid gap-5 lg:grid-cols-3">
         <SettlementCard />
@@ -54,10 +57,7 @@ function SettlementCard() {
       /* the share sheet was closed */
     }
   };
-  const intro =
-    analysis.naiveTransfers > count
-      ? `Paying everyone back one by one would take ${analysis.naiveTransfers} transfers. TripSplit found the smallest possible set.`
-      : "This is already the smallest possible number of payments.";
+  const intro = settleIntro(count, analysis.naiveTransfers);
 
   return (
     <Card
@@ -82,18 +82,40 @@ function SettlementCard() {
     >
       <p className="mb-4 text-label text-muted">
         {intro}
-        {closed ? "" : " Balances are live, so this plan updates as expenses are added."}
+        {closed ? "" : " The list updates by itself when a new bill is added."}
       </p>
+      {count > 0 && <HowTo />}
       {count === 0 ? (
         <Empty title="Everyone is square">No one owes anything right now.</Empty>
       ) : (
         <ul className="space-y-3">
-          {analysis.settlement.map((t) => (
-            <TransferRow key={`${t.from}-${t.to}`} t={t} />
+          {analysis.settlement.map((t, i) => (
+            <TransferRow key={`${t.from}-${t.to}`} t={t} step={i + 1} of={count} />
           ))}
         </ul>
       )}
     </Card>
+  );
+}
+
+/** Three plain steps, so anyone knows what to do on this page. */
+function HowTo() {
+  const steps = [
+    "Pay the person shown, by UPI or cash.",
+    "Tap “Mark as paid” so everyone sees it.",
+    "When all payments are done, the admin closes the trip.",
+  ];
+  return (
+    <ol aria-label="How to settle" className="mb-5 grid gap-2 sm:grid-cols-3">
+      {steps.map((text, i) => (
+        <li key={text} className="flex items-start gap-2.5 rounded-2xl bg-ink/[0.04] p-3 text-label text-ink">
+          <span className="bg-grad grid h-6 w-6 shrink-0 place-items-center rounded-full text-caption font-semibold">
+            {i + 1}
+          </span>
+          {text}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -184,4 +206,12 @@ function PaymentsCard() {
       )}
     </Card>
   );
+}
+
+/** The line above the payment list: how many payments clear the debts, or that nothing is owed. */
+function settleIntro(count: number, naive: number): string {
+  if (count === 0) return "Nothing is owed right now. Every bill has been paid back.";
+  if (naive > count)
+    return `Only ${plural(count, "payment")} needed, instead of ${naive} if everyone paid each other back one by one.`;
+  return "This is already the smallest possible number of payments.";
 }

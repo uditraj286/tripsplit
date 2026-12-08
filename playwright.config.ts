@@ -1,6 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
+  // One shared test server with in-memory rate limits and caches: run tests one at a time.
+  workers: 1,
   testDir: "tests/e2e",
   timeout: 45_000,
   use: { baseURL: "http://localhost:3200", trace: "on-first-retry" },
@@ -9,9 +11,12 @@ export default defineConfig({
     url: "http://localhost:3200",
     reuseExistingServer: !process.env.CI,
     timeout: 240_000,
-    // Deterministic and offline: local data mode (Firebase blanked) and no Gemini (process env beats .env.local).
+    // Deterministic and offline: local data mode (Firebase blanked) and no AI key (process env beats .env.local).
     env: {
+      GROQ_API_KEY: "",
+      GROQ_API_KEY_2: "",
       GEMINI_API_KEY: "",
+      GEMINI_API_KEY_2: "",
       AI_RATE_LIMIT_PER_MIN: "1000",
       NEXT_PUBLIC_FIREBASE_API_KEY: "",
       NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: "",

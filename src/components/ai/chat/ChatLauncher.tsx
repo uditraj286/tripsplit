@@ -1,14 +1,15 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { ChatCard } from "@/components/ai/chat/ChatCard";
 import { ChatOrb } from "@/components/ai/chat/ChatOrb";
+import { useTripChat } from "@/components/ai/chat/useTripChat";
 
 /** A floating orb on every trip page that opens the assistant as a panel (a full sheet on phones). */
 export function ChatLauncher() {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
+  const { panelOpen: open, openPanel, closePanel: close } = useTripChat();
   const button = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   // Hand focus back to the orb once the panel has closed (it is hidden while the panel is open).
@@ -17,7 +18,6 @@ export function ChatLauncher() {
     wasOpen.current = open;
   }, [open]);
   if (pathname.endsWith("/assistant")) return null;
-  const close = () => setOpen(false);
   return (
     <div className="no-print">
       {open && (
@@ -43,7 +43,7 @@ export function ChatLauncher() {
         title="Ask TripSplit"
         className="chat-launcher"
         data-open={open}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => (open ? close() : openPanel())}
       >
         <ChatOrb size="launcher" />
       </button>

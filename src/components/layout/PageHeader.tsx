@@ -73,7 +73,16 @@ const chip = "inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-lab
  * Dashboard page header (ADR-0012): the trip picker above a large title on the left; the dates, the group,
  * "Add expense" and a violet "Share trip" pill on the right, like the reference's date range and "Share report".
  */
-export function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
+export function PageHeader({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  /** One plain sentence on what this page is for. */
+  hint?: string;
+  children?: ReactNode;
+}) {
   const { bundle, addExpense } = useTripCtx();
   const t = bundle.trip;
   return (
@@ -81,6 +90,7 @@ export function PageHeader({ title, children }: { title: string; children?: Reac
       <div className="min-w-0">
         <TripSwitcher />
         <h1 className="mt-1 text-display text-ink">{title}</h1>
+        {hint && <p className="mt-1.5 max-w-xl text-[0.95rem] text-muted">{hint}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <AvatarStack />

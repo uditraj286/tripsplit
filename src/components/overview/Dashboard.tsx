@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { ArrowUpRight, Receipt, Wallet, WalletCards } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, ArrowUpRight, Receipt, Wallet, WalletCards } from "lucide-react";
 import { useTripCtx } from "@/components/trip/TripContext";
 import { AiNote, DeltaChip, KpiCard } from "@/components/ui/Kpi";
 import { CountUp } from "@/components/ui/CountUp";
@@ -19,6 +19,8 @@ import {
   spendHeatmap,
 } from "@/lib/dashboard";
 import { useRecommendations } from "@/components/ai/useRecommendations";
+import { useNow } from "@/lib/useNow";
+import { dayKey } from "@/lib/engine/time";
 
 const cardCls = "glass-card print-card relative min-w-0 rounded-card p-5 sm:p-6";
 const Title = ({ id, children }: { id: string; children: React.ReactNode }) => (
@@ -91,6 +93,8 @@ export function KpiRow() {
 }
 
 const LEVEL = ["hatch [--hatch:var(--muted)] opacity-40", "bg-accent/35", "bg-accent/65", "bg-accent"];
+/** A day after today: nothing could have been spent yet, so it is outlined instead of hatched as "nothing". */
+const UPCOMING = "border border-dashed border-ink/25";
 
 /** The reference's activity heatmap: spending per category per day, plus a time-of-day split bar. */
 export function HeatmapCard() {
@@ -98,7 +102,9 @@ export function HeatmapCard() {
   const cur = bundle.trip.currency;
   const h = useMemo(() => spendHeatmap(bundle, analysis), [bundle, analysis]);
   const parts = useMemo(() => spendByDayPart(bundle), [bundle]);
+  const today = dayKey(useNow(), bundle.trip.timeZone);
   const third = Math.round(h.max / 3);
+  const hasUpcoming = h.dates.some((d) => d > today);
   const PART_BG = { morning: "bg-[#a3e635]", afternoon: "bg-accent", evening: "bg-ink/25" } as const;
   return (
     <section aria-labelledby="heat-t" className={`${cardCls} flex flex-col lg:row-span-2`}>
@@ -108,11 +114,17 @@ export function HeatmapCard() {
           <span className={`h-3 w-4 rounded ${LEVEL[0]}`} /> Nothing
         </li>
         <li className="flex items-center gap-1.5">
-          <span className={`h-3 w-4 rounded ${LEVEL[1]}`} /> Under {formatCompact(third, cur)}
+          <span className={`h-3 w-4 rounded ${LEVEL[1]}`} /> Under {formatMoney(third, cur, { whole: true })}
         </li>
         <li className="flex items-center gap-1.5">
-          <span className={`h-3 w-4 rounded ${LEVEL[3]}`} /> Over {formatCompact(third * 2, cur)}
+          <span className={`h-3 w-4 rounded ${LEVEL[3]}`} /> Over{" "}
+          {formatMoney(third * 2, cur, { whole: true })}
         </li>
+        {hasUpcoming && (
+          <li className="flex items-center gap-1.5">
+            <span className={`h-3 w-4 rounded ${UPCOMING}`} /> Still to come
+          </li>
+        )}
       </ul>
       {h.rows.length === 0 ? (
         <p className="mt-6 text-label text-muted">Add expenses to see when and where the money goes.</p>
@@ -143,17 +155,21 @@ export function HeatmapCard() {
                   </th>
                   {h.cells
                     .filter((c) => c.category === cat)
-                    .map((c, k) => (
-                      <td key={c.day} className="p-0">
-                        <span
-                          title={`${CATEGORY_LABEL[cat]}, ${h.labels[h.days.indexOf(c.day)]}: ${formatMoney(c.total, cur)}`}
-                          className={`pop-in block h-9 rounded-lg ${LEVEL[c.level]}`}
-                          style={{ animationDelay: `${(r * h.days.length + k) * 22}ms` }}
-                        >
-                          <span className="sr-only">{c.total ? formatMoney(c.total, cur) : "nothing"}</span>
-                        </span>
-                      </td>
-                    ))}
+                    .map((c, k) => {
+                      const upcoming = c.total === 0 && (h.dates[k] ?? "") > today;
+                      const said = upcoming ? "still to come" : formatMoney(c.total, cur);
+                      return (
+                        <td key={c.day} className="p-0">
+                          <span
+                            title={`${CATEGORY_LABEL[cat]}, ${h.labels[k]}: ${said}`}
+                            className={`pop-in block h-9 rounded-lg ${upcoming ? UPCOMING : LEVEL[c.level]}`}
+                            style={{ animationDelay: `${(r * h.days.length + k) * 22}ms` }}
+                          >
+                            <span className="sr-only">{c.total || upcoming ? said : "nothing"}</span>
+                          </span>
+                        </td>
+                      );
+                    })}
                 </tr>
               ))}
             </tbody>
@@ -184,37 +200,8 @@ export function HeatmapCard() {
   );
 }
 
-/** Smooth path through points (Catmull–Rom to Bézier). */
-function smooth(pts: Array<[number, number]>): string {
-  if (pts.length < 2) return pts.length ? `M${pts[0]?.[0]},${pts[0]?.[1]}` : "";
-  let d = `M${pts[0]?.[0]},${pts[0]?.[1]}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i - 1] ?? pts[i];
-    const p1 = pts[i];
-    const p2 = pts[i + 1];
-    const p3 = pts[i + 2] ?? p2;
-    if (!p0 || !p1 || !p2 || !p3) continue;
-    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
-    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
-    d += ` C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0]},${p2[1]}`;
-  }
-  return d;
-}
-
-/** Keep the value pill inside the chart near its left and right edges. */
-const PILL_ALIGN = {
-  start: "left-0",
-  middle: "left-1/2 -translate-x-1/2",
-  end: "right-0",
-} as const;
-const edgeOf = (pct: number): keyof typeof PILL_ALIGN => {
-  if (pct < 12) return "start";
-  return pct > 88 ? "end" : "middle";
-};
-
-/** "D3" → "3"; a date outside the trip ("7 Dec") stacks as "7" over "Dec" so it never wraps sideways. */
+/** "9 Dec" stacks as "9" over "Dec" so it never wraps sideways. */
 function DayLabel({ label }: { label: string }) {
-  if (label.startsWith("D")) return <span>{label.slice(1)}</span>;
   const [day, month] = label.split(" ");
   return (
     <span className="flex flex-col items-center">
@@ -224,126 +211,237 @@ function DayLabel({ label }: { label: string }) {
   );
 }
 
-/** The reference's "Active users" area chart, for spend per trip day, with a pill on the chosen day. */
+// Horizontal tangents preserve the shape of the daily totals without overshooting the values.
+function spendCurve(points: { x: number; y: number }[]) {
+  return points
+    .map((point, index) => {
+      const prev = points[index - 1];
+      if (!prev) return `M${point.x},${point.y}`;
+      const mid = (prev.x + point.x) / 2;
+      return `C${mid},${prev.y} ${mid},${point.y} ${point.x},${point.y}`;
+    })
+    .join(" ");
+}
+
+/** Round the top of the scale to a readable amount in the trip currency. */
+function spendScale(peak: number) {
+  const unit = 10 ** Math.floor(Math.log10(peak));
+  const step = [1, 2, 2.5, 5, 10].find((value) => value * unit >= peak) ?? 10;
+  return step * unit;
+}
+
+/** Daily buckets come from the same live trip snapshot as the expense list. */
 export function DailyAreaCard() {
   const { bundle, analysis } = useTripCtx();
   const cur = bundle.trip.currency;
-  const days = analysis.byDay;
-  const peak = days.reduce((b, d, i) => (d.total > (days[b]?.total ?? -1) ? i : b), 0);
-  const [sel, setSel] = useState<number | null>(null);
-  const active = sel ?? peak;
-  const W = 640;
-  const H = 240;
-  const n = Math.max(1, days.length);
-  const max = Math.max(1, ...days.map((d) => d.total)) * 1.15;
-  // Each day owns an equal column; its point sits in the column's middle, right above its label.
-  const x = (i: number) => ((i + 0.5) / n) * W;
-  const y = (v: number) => H - (v / max) * H;
-  const pts = days.map((d, i) => [x(i), y(d.total)] as [number, number]);
-  const line = smooth(pts);
-  const area = pts.length ? `${line} L${x(n - 1)},${H} L${x(0)},${H} Z` : "";
-  const ticks = [1, 0.75, 0.5, 0.25, 0].map((f) => Math.round((max / 1.15) * f));
-  const cur0 = days[active];
-  // On long trips only every few labels are written out; every day stays a button with a full spoken name.
-  const every = Math.ceil(n / 9);
-  const leftPct = (x(active) / W) * 100;
-  const pillAlign = PILL_ALIGN[edgeOf(leftPct)];
-  const dataKey = days.map((d) => d.total).join(",");
+  const recorded = analysis.byDay.filter((day) => day.count > 0);
+  const days = recorded.slice(-14);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const selected = days.find((day) => day.date === selectedDate) ?? days.at(-1);
+  const index = selected ? days.indexOf(selected) : -1;
+  const previous = days[index - 1];
+  const next = days[index + 1];
+  useEffect(() => {
+    const container = scroller.current;
+    if (!container) return;
+    const reveal = () => {
+      const point = container.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+      if (!point) return;
+      const bounds = point.getBoundingClientRect();
+      const frame = container.getBoundingClientRect();
+      if (bounds.left < frame.left) container.scrollLeft += bounds.left - frame.left;
+      if (bounds.right > frame.right) container.scrollLeft += bounds.right - frame.right;
+    };
+    reveal();
+    // Re-scroll only when the chart's width really changes. Reacting to every resize let a scrollbar that
+    // appears and disappears feed back into the scroll, and the chart shook from side to side.
+    let width = container.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (Math.abs(container.clientWidth - width) < 24) return;
+      width = container.clientWidth;
+      reveal();
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [selected?.date, days.length]);
+  const max = spendScale(Math.max(1, ...days.map((day) => day.total)));
+  const chartId = useId();
+  const points = days.map((day, index) => ({
+    x: ((index + 0.5) / days.length) * 100,
+    y: 100 - (day.total / max) * 92,
+  }));
+  const first = points[0];
+  const last = points.at(-1);
+  const line = spendCurve(points);
+  const area = first && last ? `${line} L${last.x},100 H${first.x} Z` : "";
+  const span = days.length > 1 ? `${days[0]?.label} – ${days.at(-1)?.label}` : days[0]?.label;
+
   return (
-    <section aria-labelledby="area-t" className={`${cardCls} min-w-0 md:col-span-2`}>
-      <div className="flex items-center justify-between gap-3">
-        <Title id="area-t">Daily spend</Title>
+    <section aria-labelledby="area-t" className={`${cardCls} md:col-span-2`}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <Title id="area-t">Daily spend</Title>
+          <p className="mt-1 text-caption text-muted">
+            {span ? `${span} · Days with recorded expenses` : "Totals from your trip expenses"}
+          </p>
+        </div>
         <Link href={`/t/${bundle.trip.id}/insights`} className={btn.corner} aria-label="Open spending by day">
           <ArrowUpRight size={18} aria-hidden="true" />
         </Link>
       </div>
-      <div className="mt-8 flex min-w-0 gap-2 sm:gap-3">
-        <ul
-          className="flex shrink-0 flex-col justify-between pb-10 text-right text-caption tabular-nums text-muted"
-          aria-hidden="true"
-        >
-          {ticks.map((t) => (
-            <li key={t}>{formatCompact(t, cur)}</li>
-          ))}
-        </ul>
-        <div className="relative min-w-0 flex-1">
-          <svg
-            key={dataKey}
-            viewBox={`0 0 ${W} ${H}`}
-            preserveAspectRatio="none"
-            className="h-48 w-full overflow-visible sm:h-56"
-            aria-hidden="true"
-          >
-            <defs>
-              <linearGradient id="area-fill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="rgb(var(--accent))" stopOpacity="0.45" />
-                <stop offset="1" stopColor="rgb(var(--accent))" stopOpacity="0" />
-              </linearGradient>
-              <pattern id="area-grid" width="12" height="12" patternUnits="userSpaceOnUse">
-                <path d="M12 0H0V12" fill="none" stroke="rgb(var(--ink))" strokeOpacity="0.05" />
-              </pattern>
-              {/* The chart draws itself in from the left whenever the numbers change. */}
-              <clipPath id="area-reveal">
-                <rect className="chart-reveal" x="0" y="-20" width={W} height={H + 40} />
-              </clipPath>
-            </defs>
-            <g clipPath="url(#area-reveal)">
-              <path d={area} fill="url(#area-fill)" />
-              <path d={area} fill="url(#area-grid)" />
-              <path
-                d={line}
-                fill="none"
-                stroke="rgb(var(--accent))"
-                strokeWidth="3"
-                vectorEffect="non-scaling-stroke"
-              />
-            </g>
-          </svg>
-          {cur0 && (
-            <div
-              className="pointer-events-none absolute bottom-10 top-0 w-8 -translate-x-1/2 transition-[left] duration-300 ease-standard"
-              style={{ left: `${leftPct}%` }}
-            >
-              <span
-                className="absolute inset-x-1 bottom-0 rounded-full bg-gradient-to-b from-ink/30 to-ink/5 transition-[top] duration-300 ease-standard"
-                style={{ top: `${(y(cur0.total) / H) * 100}%` }}
-              />
-              <span
-                className={`absolute -translate-y-[130%] whitespace-nowrap rounded-full bg-white px-3 py-1 text-label font-semibold text-[#141226] shadow-float transition-[top] duration-300 ease-standard ${pillAlign}`}
-                style={{ top: `${(y(cur0.total) / H) * 100}%` }}
-              >
-                {formatCompact(cur0.total, cur)}
-              </span>
+      {selected ? (
+        <>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <div aria-live="polite" aria-atomic="true">
+              <p className="text-[1.85rem] font-semibold leading-tight tracking-tight tabular-nums text-ink">
+                {formatMoney(selected.total, cur)}
+              </p>
+              <p className="mt-1 text-caption text-muted">
+                {selected.label} · {selected.count} {selected.count === 1 ? "expense" : "expenses"}
+              </p>
             </div>
-          )}
-          <div
-            className="mt-2 grid"
-            style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
-            role="group"
-            aria-label="Choose a day"
-          >
-            {days.map((d, i) => (
-              <button
-                key={d.date}
-                type="button"
-                onClick={() => setSel(i)}
-                onMouseEnter={() => setSel(i)}
-                aria-pressed={i === active}
-                aria-label={`${d.name}: ${formatMoney(d.total, cur)}, ${d.count} ${d.count === 1 ? "expense" : "expenses"}`}
-                className={`mx-auto flex h-9 min-w-0 max-w-full flex-col items-center justify-center rounded-full px-1 text-[11px] leading-tight tabular-nums transition sm:text-caption ${
-                  i === active ? "bg-ink/10 font-semibold text-ink" : "text-muted hover:text-ink"
-                }`}
-              >
-                {i % every === 0 || i === active ? (
-                  <DayLabel label={d.label} />
-                ) : (
-                  <span aria-hidden="true" className="h-1 w-1 rounded-full bg-current" />
-                )}
-              </button>
-            ))}
+            {days.length > 1 && (
+              <div className="flex rounded-full border border-line bg-ink/[0.03]">
+                <button
+                  className={btn.icon + " disabled:opacity-35"}
+                  type="button"
+                  aria-label="Previous spending day"
+                  disabled={!previous}
+                  onClick={() => previous && setSelectedDate(previous.date)}
+                >
+                  <ChevronLeft size={17} />
+                </button>
+                <button
+                  className={btn.icon + " disabled:opacity-35"}
+                  type="button"
+                  aria-label="Next spending day"
+                  disabled={!next}
+                  onClick={() => next && setSelectedDate(next.date)}
+                >
+                  <ChevronRight size={17} />
+                </button>
+              </div>
+            )}
           </div>
+          <div className="mt-4 flex gap-3">
+            <div
+              aria-hidden="true"
+              className="flex h-32 shrink-0 flex-col justify-between pt-2 text-right text-caption tabular-nums text-muted sm:h-40"
+            >
+              <span>{formatCompact(max, cur)}</span>
+              <span>{formatCompact(Math.round(max / 2), cur)}</span>
+              <span>{formatMoney(0, cur)}</span>
+            </div>
+            <div
+              ref={scroller}
+              className="min-w-0 flex-1 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-1"
+            >
+              <div
+                role="group"
+                aria-label="Choose a day"
+                className="relative grid"
+                style={{
+                  gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))`,
+                  minWidth: `${days.length * 2.75}rem`,
+                }}
+              >
+                <div
+                  className="pointer-events-none absolute inset-x-0 top-0 flex h-32 flex-col justify-between pt-[10px] sm:h-40 sm:pt-[13px]"
+                  aria-hidden="true"
+                >
+                  <span className="border-t border-dashed border-line" />
+                  <span className="border-t border-dashed border-line" />
+                  <span className="border-t border-dashed border-line" />
+                </div>
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-32 w-full sm:h-40"
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                >
+                  <defs>
+                    <linearGradient id={`${chartId}-fill`} x2="0" y2="100%" gradientUnits="objectBoundingBox">
+                      <stop stopColor="rgb(var(--accent))" stopOpacity=".46" />
+                      <stop offset="0.6" stopColor="rgb(var(--accent))" stopOpacity=".13" />
+                      <stop offset="1" stopColor="rgb(var(--accent))" stopOpacity=".01" />
+                    </linearGradient>
+                    <clipPath id={`${chartId}-reveal`}>
+                      <rect className="chart-reveal" width="100" height="100" />
+                    </clipPath>
+                  </defs>
+                  <g clipPath={`url(#${chartId}-reveal)`}>
+                    <path d={area} fill={`url(#${chartId}-fill)`} />
+                    <path
+                      d={line}
+                      fill="none"
+                      stroke="rgb(var(--accent))"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  </g>
+                </svg>
+                {days.map((day, index) => (
+                  <button
+                    type="button"
+                    key={day.date}
+                    aria-pressed={selected.date === day.date}
+                    aria-label={`${day.label}: ${formatMoney(day.total, cur)}`}
+                    tabIndex={selected.date === day.date ? 0 : -1}
+                    onKeyDown={(event) => {
+                      const nextIndex = {
+                        ArrowLeft: Math.max(0, index - 1),
+                        ArrowRight: Math.min(days.length - 1, index + 1),
+                        Home: 0,
+                        End: days.length - 1,
+                      }[event.key];
+                      const nextDay = nextIndex === undefined ? undefined : days[nextIndex];
+                      if (nextIndex === undefined || !nextDay) return;
+                      event.preventDefault();
+                      setSelectedDate(nextDay.date);
+                      event.currentTarget.parentElement?.querySelectorAll("button")[nextIndex]?.focus();
+                    }}
+                    className="group relative min-w-0 rounded-lg text-caption text-muted hover:bg-ink/5 aria-pressed:text-ink focus-visible:-outline-offset-2"
+                    onClick={() => setSelectedDate(day.date)}
+                  >
+                    <span aria-hidden="true" className="relative block h-32 sm:h-40">
+                      <span className="absolute inset-y-0 left-1/2 hidden border-l border-dashed border-accent/55 group-hover:block group-aria-pressed:block" />
+                      <span
+                        className="daily-spend-point absolute left-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-accent bg-panel group-aria-pressed:bg-accent group-aria-pressed:ring-4 group-aria-pressed:ring-accent/20"
+                        style={{
+                          top: `${points[index]?.y}%`,
+                          animationDelay: `${(points[index]?.x ?? 0) * 5}ms`,
+                        }}
+                      />
+                    </span>
+                    <span className="flex min-h-11 items-center justify-center pt-1 group-aria-pressed:font-semibold">
+                      <span className="rounded-lg px-1.5 py-1 group-aria-pressed:bg-accent-soft">
+                        <DayLabel label={day.label} />
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+          {recorded.length > days.length && (
+            <Link
+              href={`/t/${bundle.trip.id}/insights`}
+              className="mt-2 inline-block text-caption text-accent underline"
+            >
+              Showing the latest 14 spending days. View all days
+            </Link>
+          )}
+        </>
+      ) : (
+        <div className="mt-4 rounded-2xl border border-dashed border-line py-9 text-center">
+          <p className="font-medium text-ink">No expenses yet</p>
+          <p className="mt-1 text-caption text-muted">
+            Your daily totals will appear here after you add an expense.
+          </p>
         </div>
-      </div>
+      )}
     </section>
   );
 }

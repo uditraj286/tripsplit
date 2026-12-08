@@ -81,7 +81,7 @@ function Welcome({
  */
 export function ChatCard({ onClose, autoFocus = false }: { onClose?: () => void; autoFocus?: boolean }) {
   const { bundle } = useTripCtx();
-  const { turns, working, starters, followUps, ask, stop, reset } = useTripChat();
+  const { turns, working, starters, followUps, ask, act, stop, reset } = useTripChat();
   const [text, setText] = useState("");
   const transcript = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -144,7 +144,7 @@ export function ChatCard({ onClose, autoFocus = false }: { onClose?: () => void;
             <div role="log" aria-label="Conversation">
               <ol className="space-y-5">
                 {turns.map((turn) => (
-                  <ChatMessage key={turn.id} turn={turn} tripId={tripId} />
+                  <ChatMessage key={turn.id} turn={turn} tripId={tripId} onAct={(i) => act(turn.id, i)} />
                 ))}
               </ol>
             </div>
@@ -178,7 +178,7 @@ export function ChatCard({ onClose, autoFocus = false }: { onClose?: () => void;
           value={text}
           maxLength={400}
           rows={1}
-          placeholder="Ask me anything…"
+          placeholder="Ask, or say “Riya paid 600 for dinner”"
           className="chat-input"
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {

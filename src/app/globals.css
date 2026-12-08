@@ -311,6 +311,73 @@ body::before {
   line-height: 1.5;
   animation: ai-arrive 230ms cubic-bezier(0.2, 0, 0, 1) both;
 }
+.chat-prose {
+  display: grid;
+  gap: 0.75rem;
+}
+.chat-list {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+  padding-left: 1.15rem;
+  list-style: disc;
+}
+.chat-list li::marker {
+  color: rgb(var(--accent));
+}
+/* AI answers: titled sections of short rows, so prices and steps can be scanned at a glance. */
+.chat-section {
+  border: 1px solid rgb(var(--line));
+  border-radius: 1rem;
+  background: rgb(var(--ink) / 0.03);
+  padding: 0.65rem 0.85rem;
+}
+.chat-section__title {
+  margin-bottom: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: rgb(var(--muted));
+}
+.chat-rows {
+  display: grid;
+}
+.chat-row {
+  position: relative;
+  padding: 0.4rem 0 0.4rem 1rem;
+  line-height: 1.4;
+}
+.chat-row::before {
+  content: "";
+  position: absolute;
+  left: 0.1rem;
+  top: 0.95rem;
+  width: 0.35rem;
+  height: 0.35rem;
+  border-radius: 999px;
+  background: rgb(var(--accent));
+}
+.chat-row + .chat-row {
+  border-top: 1px dashed rgb(var(--line));
+}
+.chat-row--pair {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.15rem 0.75rem;
+}
+.chat-row--pair > :last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.chat-tip {
+  display: flex;
+  gap: 0.5rem;
+  border-radius: 1rem;
+  background: rgb(var(--accent) / 0.1);
+  padding: 0.6rem 0.8rem;
+}
 .chat-reply {
   animation: ai-arrive 260ms cubic-bezier(0.2, 0, 0, 1) both;
 }
@@ -439,6 +506,12 @@ body::before {
 }
 .chat-launcher[data-open="true"] {
   display: none;
+}
+/* Floating over busy pages (maps, tickets), the panel must be solid so answers stay readable. */
+.chat-panel > .chat-card {
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgb(var(--accent-2) / 0.1), transparent 60%),
+    radial-gradient(90% 50% at 50% 100%, rgb(var(--accent) / 0.07), transparent 70%), rgb(var(--panel));
 }
 .chat-panel {
   position: fixed;
@@ -754,6 +827,25 @@ body::before {
     transform: scaleX(1);
   }
 }
+.daily-spend-point {
+  animation: daily-spend-point 260ms ease-out both;
+}
+@keyframes daily-spend-point {
+  from {
+    opacity: 0;
+    scale: 0.55;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chart-reveal,
+  .daily-spend-point {
+    animation: none;
+  }
+}
 /* Heatmap cells and gauge segments pop in one by one (delay set inline). */
 .pop-in {
   animation: pop-in 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
@@ -811,25 +903,25 @@ body::before {
     0 1px 2px rgb(0 0 0 / 0.7),
     0 2px 18px rgb(0 0 0 / 0.55);
 }
-/* Haze and low cloud over the far side of the tilted view, like an aerial photo; vignette at the edges. */
-.ts-map-haze {
-  background:
-    radial-gradient(38% 16% at 22% 14%, rgb(235 236 240 / 0.45), transparent 70%),
-    radial-gradient(30% 12% at 70% 8%, rgb(235 236 240 / 0.35), transparent 70%),
-    radial-gradient(26% 14% at 8% 34%, rgb(235 236 240 / 0.25), transparent 70%),
-    linear-gradient(180deg, rgb(20 22 28 / 0.6) 0%, rgb(150 155 165 / 0.18) 16%, transparent 34%),
-    radial-gradient(120% 90% at 50% 55%, transparent 60%, rgb(0 0 0 / 0.35) 100%);
-  filter: blur(2px);
-  animation: ts-cloud-drift 40s ease-in-out infinite alternate;
+.ts-map {
+  container-type: size;
 }
-@keyframes ts-cloud-drift {
-  to {
-    background-position:
-      40px 6px,
-      -30px 4px,
-      24px -6px,
-      0 0,
-      0 0;
+.ts-map-haze {
+  background: linear-gradient(to bottom, rgb(5 10 20 / 0.82), transparent 78%);
+}
+.ts-map-tools {
+  background: rgb(17 20 27 / 0.78);
+}
+@container (max-height: 450px) {
+  .ts-map-tools {
+    display: grid;
+    grid-template-columns: repeat(2, 44px);
+  }
+}
+@container (max-width: 390px) {
+  .ts-map [role="radio"] {
+    padding-inline: 0.5rem;
+    font-size: 0.75rem;
   }
 }
 .ts-card-in {

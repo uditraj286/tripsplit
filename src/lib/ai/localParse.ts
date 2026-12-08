@@ -50,12 +50,15 @@ function payerIn(text: string, ctx: ParseContext): string | null {
   return ctx.members.find((m) => m.name.toLowerCase() === name.toLowerCase())?.uid ?? null;
 }
 
-function participantsIn(text: string, ctx: ParseContext): string[] | null {
+function participantsIn(text: string, ctx: ParseContext, payer: string | null): string[] | null {
   if (EVERYONE.test(text)) return ctx.members.map((m) => m.uid);
-  const between = /\b(?:between|among|with)\b(.+)$/i.exec(text)?.[1];
+  const m = /\b(between|among|with)\b(.+)$/i.exec(text);
+  const between = m?.[2];
   if (!between) return null;
-  const list = ctx.members.filter((m) => mentions(between, m.name)).map((m) => m.uid);
+  const list = ctx.members.filter((x) => mentions(between, x.name)).map((x) => x.uid);
   if (/\b(me|us|myself)\b/i.test(between)) list.push(ctx.meUid);
+  // "A paid, split with B" means A and B share it; "between B and C" names everyone.
+  if (payer && /^with$/i.test(m?.[1] ?? "") && list.length) list.unshift(payer);
   return list.length ? [...new Set(list)] : null;
 }
 
@@ -76,15 +79,16 @@ function titleIn(text: string): string | null {
 
 /**
  * Offline, deterministic reading of "Riya paid 2400 for dinner in Jaipur, split all".
- * Used when Gemini is unavailable, and to double-check names the model returns.
+ * Used when the AI model is unavailable, and to double-check names the model returns.
  * It only fills in a draft; the person confirms it in the normal form.
  */
 export function localParse(text: string, ctx: ParseContext): ParsedExpense {
+  const paidBy = payerIn(text, ctx);
   return {
     title: titleIn(text),
     amount: amountIn(text),
-    paidBy: payerIn(text, ctx),
-    participants: participantsIn(text, ctx),
+    paidBy,
+    participants: participantsIn(text, ctx, paidBy),
     category: CATEGORY_WORDS.find(([, re]) => re.test(text))?.[0] ?? null,
     stopId: ctx.stops.find((s) => mentions(text, s.name))?.id ?? null,
   };

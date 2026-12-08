@@ -135,4 +135,15 @@ test("one vehicle plays at a time with a steady camera and a working Stop button
   expect(Math.abs(((await train.boundingBox())?.y ?? 0) - (arrival?.y ?? 0))).toBeLessThanOrEqual(2);
   await stop.click();
   await expect(front).toHaveCount(0);
+
+  const expand = map.getByRole("button", { name: "Open the map full screen" });
+  if ((page.viewportSize()?.width ?? 0) >= 1024) {
+    await expand.click();
+    const dialog = page.getByRole("dialog", { name: "Route map" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator(".ts-stop").first()).toBeVisible();
+    await expect(page.locator(".ts-map")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(expand).toBeVisible();
+  }
 });

@@ -1,4 +1,15 @@
-import type { Activity, Expense, Member, Payment, Stop, Trip, TripBundle } from "@/lib/domain/types";
+import type {
+  Activity,
+  Expense,
+  Member,
+  Payment,
+  PriceObs,
+  PriceTarget,
+  Stop,
+  Trip,
+  TripBundle,
+} from "@/lib/domain/types";
+import type { FamilyView } from "@/lib/engine/family";
 
 export interface Me {
   uid: string;
@@ -34,6 +45,14 @@ export class NotAllowedError extends Error {
 }
 
 export type Unsubscribe = () => void;
+
+/** Fares the group has seen or scanned, and the price alerts set per leg (ADR-0018). */
+export interface TripPrices {
+  prices: PriceObs[];
+  targets: PriceTarget[];
+  /** The database refused (its rules for prices aren't deployed yet), so nothing can be shared. */
+  blocked?: boolean;
+}
 export type BundleListener = (bundle: TripBundle | null, error?: Error) => void;
 
 /**
@@ -61,4 +80,15 @@ export interface TripRepo {
   addPayment(tripId: string, payment: Payment): Promise<void>;
   deletePayment(tripId: string, paymentId: string): Promise<void>;
   log(tripId: string, activity: Activity): Promise<void>;
+  /** Write the read-only family page for a secret token (members only). */
+  publishFamily(token: string, view: FamilyView): Promise<void>;
+  removeFamily(token: string): Promise<void>;
+  /** Anyone holding the token may read the family page: no sign-in. */
+  subscribeFamily(token: string, listener: (view: FamilyView | null, error?: Error) => void): Unsubscribe;
+  /** Live prices and alerts for one trip (members only). */
+  subscribePrices(tripId: string, listener: (prices: TripPrices) => void): Unsubscribe;
+  /** Add one fare. Fares are never edited, only added. */
+  addPrice(tripId: string, price: PriceObs): Promise<void>;
+  /** Set (or replace) the price alert for one leg. */
+  setTarget(tripId: string, target: PriceTarget): Promise<void>;
 }

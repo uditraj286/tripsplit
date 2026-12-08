@@ -1,33 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import { useTripCtx } from "@/components/trip/TripContext";
 import { getRepo } from "@/lib/data";
-import { signInWithGoogle } from "@/lib/firebase/auth";
+import { useAccount } from "@/lib/firebase/auth";
+import { SignOutButton } from "@/components/auth/AccountButton";
 import { usePopover } from "@/components/ui/usePopover";
 import { Avatar } from "@/components/ui/Avatar";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
-import { messageOf, useToast } from "@/components/ui/Toast";
 
 export function AccountMenu() {
   const { bundle, me } = useTripCtx();
   const { open, setOpen, ref } = usePopover();
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
+  const account = useAccount();
   const m = bundle.members.find((x) => x.uid === me.uid);
   const cloud = getRepo().mode === "cloud";
-  const google = async () => {
-    setBusy(true);
-    try {
-      await signInWithGoogle();
-      toast("Signed in with Google. Your trips now follow you to other devices.");
-    } catch (err) {
-      toast(messageOf(err), "error");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const signedIn = account && !account.isGuest;
+  const loginHref = "/login?next=" + encodeURIComponent("/t/" + bundle.trip.id);
   return (
     <div ref={ref} className="relative">
       <button
@@ -50,15 +39,15 @@ export function AccountMenu() {
             Dark theme
             <ThemeToggle className="inline-grid h-9 w-9 place-items-center rounded-full bg-subtle" />
           </div>
-          {cloud && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={google}
-              className="block w-full rounded-2xl px-2 py-2 text-left text-label hover:bg-subtle"
-            >
-              Save trips to my Google account
-            </button>
+          {cloud && signedIn && (
+            <p className="truncate px-2 text-caption text-muted">
+              Signed in as {account.email ?? account.name}
+            </p>
+          )}
+          {cloud && !signedIn && (
+            <Link href={loginHref} className="block rounded-2xl px-2 py-2 text-label hover:bg-subtle">
+              Sign in to save trips to your account
+            </Link>
           )}
           <Link
             href={`/t/${bundle.trip.id}/people`}
@@ -69,6 +58,7 @@ export function AccountMenu() {
           <Link href="/" className="block rounded-2xl px-2 py-2 text-label hover:bg-subtle">
             All my trips
           </Link>
+          {cloud && signedIn && <SignOutButton />}
         </div>
       )}
     </div>

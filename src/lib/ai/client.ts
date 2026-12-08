@@ -6,7 +6,7 @@ import { getFirebase } from "@/lib/firebase/client";
 /**
  * The caller's Firebase ID token. When Firebase is configured but trips are kept in this browser
  * (`NEXT_PUBLIC_TRIPSPLIT_STORAGE=local`), nobody is signed in yet, so sign in anonymously: the AI routes
- * only spend the Gemini quota for real Firebase users. Null when Firebase isn't configured or sign-in fails.
+ * only spend the AI quota for real Firebase users. Null when Firebase isn't configured or sign-in fails.
  */
 async function idToken(): Promise<string | null> {
   const fb = getFirebase();

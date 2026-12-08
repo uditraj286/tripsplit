@@ -20,6 +20,10 @@ export function ExpenseQuickAdd() {
         </h2>
         <ReceiptButton />
       </div>
+      <p className="mt-1 text-label text-muted">
+        Type it the way you would say it, or take a photo of the bill. You check everything before it is
+        saved.
+      </p>
       <form
         className="mt-3 flex flex-wrap items-start gap-2"
         onSubmit={(event) => {
@@ -59,7 +63,7 @@ export function ExpenseQuickAdd() {
           }}
         />
         <button type="submit" disabled={!text.trim()} className={btn.soft}>
-          Review expense
+          Check and add
         </button>
       </form>
       {error && (

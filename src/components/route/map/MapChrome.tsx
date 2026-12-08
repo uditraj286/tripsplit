@@ -1,10 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Box, Expand, LocateFixed, Minus, Navigation, Pause, Play, Plus, RotateCw } from "lucide-react";
+import { Box, Expand, LocateFixed, Minus, Navigation, Square, Play, Plus, RotateCw } from "lucide-react";
 import { LOOK_LABEL, formatKm, type Look } from "@/lib/map3d";
 
-const round = "ts-glass grid h-11 w-11 place-items-center rounded-full transition hover:scale-105";
+const round =
+  "grid size-11 shrink-0 place-items-center rounded-2xl transition-colors hover:bg-white/15 focus-visible:-outline-offset-4";
 
 function RoundButton({
   label,
@@ -20,7 +21,8 @@ function RoundButton({
   return (
     <button
       type="button"
-      className={`${round} ${pressed ? "ring-2 ring-amber-300" : ""}`}
+      className={`${round} ${pressed ? "bg-white/20 text-orange-200" : ""}`}
+      title={label}
       aria-label={label}
       aria-pressed={pressed}
       onClick={onClick}
@@ -49,7 +51,7 @@ export function MapControls({
   onExpand?: () => void;
 }) {
   return (
-    <div className="absolute right-3 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-2.5">
+    <div className="ts-glass ts-map-tools absolute right-3 top-1/2 z-10 flex -translate-y-1/2 flex-col rounded-[20px] p-0.5">
       <RoundButton label="Turn the map" onClick={onRotate}>
         <RotateCw size={18} aria-hidden="true" />
       </RoundButton>
@@ -107,11 +109,9 @@ export function LookSwitch({
 /** Large title at the top left, like "Nearby now", with one line of detail underneath. */
 export function MapTitle({ title, subtitle }: { title: string; subtitle: string }) {
   return (
-    <div className="ts-title pointer-events-none min-w-0">
-      <h3 className="truncate text-[1.6rem] font-semibold leading-none tracking-tight sm:text-[2rem]">
-        {title}
-      </h3>
-      <p className="mt-1.5 text-[0.9rem] font-medium opacity-90">{subtitle}</p>
+    <div className="ts-title pointer-events-none min-w-0 flex-1">
+      <h3 className="truncate text-xl font-semibold leading-tight tracking-tight">{title}</h3>
+      <p className="mt-0.5 truncate text-xs font-medium opacity-90">{subtitle}</p>
     </div>
   );
 }
@@ -136,10 +136,12 @@ export function MapFooter({
       {hasLegs ? (
         <p
           aria-live="polite"
-          className="ts-glass flex min-w-0 items-center gap-2 rounded-full px-4 py-2.5 text-[0.85rem] font-medium"
+          className="ts-glass flex min-w-0 items-center gap-2 rounded-2xl px-3 py-2.5 text-[0.85rem] font-medium"
         >
           <Navigation size={15} className="shrink-0" aria-hidden="true" />
-          <span className="truncate">{chip}</span>
+          <span className="line-clamp-2" title={chip}>
+            {chip}
+          </span>
         </p>
       ) : (
         <span />
@@ -150,7 +152,11 @@ export function MapFooter({
           onClick={onPlay}
           className="bg-grad inline-flex h-11 shrink-0 items-center gap-2 rounded-full px-4 text-label font-semibold transition hover:brightness-110"
         >
-          {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
+          {playing ? (
+            <Square fill="currentColor" size={14} aria-hidden="true" />
+          ) : (
+            <Play fill="currentColor" size={16} aria-hidden="true" />
+          )}
           {playing ? "Stop" : "Play route"}
         </button>
       )}

@@ -25,6 +25,7 @@ import { keyForIndex, keyForMove, orderStops } from "@/lib/engine/route";
 import { newId, newJoinCode } from "@/lib/ids";
 import { findPlace } from "@/lib/places";
 import { runInBackground } from "@/lib/async";
+import { familyViewOf, newFamilyToken } from "@/lib/engine/family";
 
 export const isAdmin = (b: TripBundle, uid: string): boolean =>
   b.members.some((m) => m.uid === uid && m.role === "admin");
@@ -300,13 +301,12 @@ export async function saveExpense(
     candidate.adminIncluded = outside;
   }
   await getRepo().saveExpense(b.trip.id, candidate, existing ? existing.rev : null);
+  const payer = nameOf(b, candidate.paidBy);
   const amount = formatMoney(candidate.baseAmount, b.trip.currency);
   log(
     b.trip.id,
     me,
-    existing
-      ? `edited “${candidate.title}”`
-      : `added “${candidate.title}” (${amount}) paid by ${nameOf(b, candidate.paidBy)}`,
+    existing ? `edited “${candidate.title}”` : `added “${candidate.title}” (${amount}) paid by ${payer}`,
   );
   if (outside.length)
     log(
@@ -340,6 +340,29 @@ export async function recordPayment(b: TripBundle, me: Me, t: Transfer, method: 
     me,
     `recorded ${nameOf(b, t.from)} paying ${nameOf(b, t.to)} ${formatMoney(t.amount, b.trip.currency)}`,
   );
+}
+
+/* ---------- Family view ---------- */
+
+/** Turn on the read-only family link (route and progress only, no money). Admins only. */
+export async function enableFamilyLink(b: TripBundle, me: Me): Promise<string> {
+  requireAdmin(b, me);
+  if (b.trip.familyToken) return b.trip.familyToken;
+  const token = newFamilyToken();
+  await getRepo().updateTrip(b.trip.id, { familyToken: token }, b.trip.rev);
+  await getRepo().publishFamily(token, { ...familyViewOf(b), updatedAt: Date.now() });
+  log(b.trip.id, me, "turned on the family link");
+  return token;
+}
+
+/** Turn the family link off: the old link stops working at once. */
+export async function disableFamilyLink(b: TripBundle, me: Me) {
+  requireAdmin(b, me);
+  const token = b.trip.familyToken;
+  if (!token) return;
+  await getRepo().removeFamily(token);
+  await getRepo().updateTrip(b.trip.id, { familyToken: null }, b.trip.rev);
+  log(b.trip.id, me, "turned off the family link");
 }
 
 export async function undoPayment(b: TripBundle, me: Me, paymentId: string) {

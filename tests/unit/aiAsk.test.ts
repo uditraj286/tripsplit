@@ -1,23 +1,36 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import type * as GroqModule from "@/lib/ai/groq";
 import type * as GeminiModule from "@/lib/ai/gemini";
 
-const generateContent = vi.fn();
+const geminiChat = vi.fn();
+let hasGemini = false;
 vi.mock("@/lib/ai/gemini", async (orig) => ({
   ...(await orig<typeof GeminiModule>()),
-  getGemini: () => ({ models: { generateContent } }),
-  geminiModels: () => ["m1", "m1", "m2"],
-  backoff: () => Promise.resolve(),
+  geminiKeys: () => (hasGemini ? [{ apiKey: "g", name: "gemini key 1" }] : []),
+  geminiModels: () => ["g1"],
+  geminiChat,
+}));
+
+const groqChat = vi.fn();
+vi.mock("@/lib/ai/groq", async (orig) => ({
+  ...(await orig<typeof GroqModule>()),
+  groqKeys: () => [{ apiKey: "k", name: "key 1" }],
+  textModels: () => ["m1", "m2"],
+  visionModels: () => ["v1"],
+  groqChat,
 }));
 
 const { askJson, extractJson, todayLine } = await import("@/lib/ai/ask");
 const { suggestFor, clearSuggestCache } = await import("@/lib/ai/suggest");
 
 const schema = z.object({ answer: z.string() });
-const configOf = (call: number) => generateContent.mock.calls[call]?.[0].config;
+const reqOf = (call: number) => groqChat.mock.calls[call]?.[1];
 
 beforeEach(() => {
-  generateContent.mockReset();
+  groqChat.mockReset();
+  geminiChat.mockReset();
+  hasGemini = false;
   clearSuggestCache();
 });
 
@@ -27,28 +40,49 @@ describe("askJson", () => {
     expect(() => extractJson("no json")).toThrow();
   });
 
-  it("uses live Google Search and minimal thinking when asked", async () => {
-    generateContent.mockResolvedValueOnce({ text: '{"answer":"open till 6 PM"}' });
-    const res = await askJson(schema, { system: "s", parts: [{ text: "q" }], search: true });
-    expect(res?.data.answer).toBe("open till 6 PM");
-    expect(configOf(0).tools).toEqual([{ googleSearch: {} }]);
-    expect(configOf(0).thinkingConfig.thinkingLevel).toBe("MINIMAL");
+  it("asks Gemini first for the chat, and moves to Groq at once when Gemini fails", async () => {
+    hasGemini = true;
+    geminiChat.mockRejectedValueOnce(new Error("429 RESOURCE_EXHAUSTED"));
+    groqChat.mockResolvedValueOnce({ text: '{"answer":"from groq"}' });
+    const res = await askJson(schema, { system: "s", parts: [{ text: "q" }], gemini: true });
+    expect(res).toMatchObject({ model: "m1", data: { answer: "from groq" } });
+    expect(geminiChat.mock.calls[0]?.[1]).toMatchObject({ model: "g1" });
   });
 
-  it("drops search on the last attempt so a failing search still answers", async () => {
-    generateContent
-      .mockRejectedValueOnce(new Error("search failed"))
-      .mockRejectedValueOnce(new Error("search failed"))
-      .mockResolvedValueOnce({ text: '{"answer":"plain"}' });
-    const res = await askJson(schema, { system: "s", parts: [{ text: "q" }], search: true });
-    expect(res?.model).toBe("m2");
-    expect(configOf(2).tools).toBeUndefined();
+  it("answers from Gemini when it works", async () => {
+    hasGemini = true;
+    geminiChat.mockResolvedValueOnce({ text: '{"answer":"from gemini"}' });
+    const res = await askJson(schema, { system: "s", parts: [{ text: "q" }], gemini: true });
+    expect(res).toMatchObject({ model: "g1", data: { answer: "from gemini" } });
+    expect(groqChat).not.toHaveBeenCalled();
   });
 
-  it("never searches unless asked", async () => {
-    generateContent.mockResolvedValueOnce({ text: '{"answer":"x"}' });
+  it("uses only Groq unless the caller asks for Gemini", async () => {
+    hasGemini = true;
+    groqChat.mockResolvedValueOnce({ text: '{"answer":"x"}' });
     await askJson(schema, { system: "s", parts: [{ text: "q" }] });
-    expect(configOf(0).tools).toBeUndefined();
+    expect(geminiChat).not.toHaveBeenCalled();
+  });
+
+  it("spells out the JSON shape for the model", async () => {
+    groqChat.mockResolvedValueOnce({ text: '{"answer":"x"}' });
+    await askJson(schema, { system: "s", parts: [{ text: "q" }] });
+    expect(reqOf(0)).toMatchObject({ model: "m1" });
+    expect(reqOf(0).system).toContain("JSON Schema");
+  });
+
+  it("sends photos only to a model that can read them", async () => {
+    groqChat.mockResolvedValueOnce({ text: '{"answer":"bill"}' });
+    const parts = [{ text: "q" }, { inlineData: { mimeType: "image/png", data: "AAAA" } }];
+    await askJson(schema, { system: "s", parts });
+    expect(reqOf(0)).toMatchObject({ model: "v1" });
+  });
+
+  it("moves to the next model when one fails", async () => {
+    groqChat
+      .mockRejectedValueOnce(new Error("503 over capacity"))
+      .mockResolvedValueOnce({ text: '{"answer":"m2"}' });
+    expect(await askJson(schema, { system: "s", parts: [{ text: "q" }] })).toMatchObject({ model: "m2" });
   });
 
   it("states today's date for the model", () => {
@@ -64,21 +98,21 @@ describe("suggestFor", () => {
     tip: "Book the light show",
   };
 
-  it("searches once, then answers the same place from the cache", async () => {
-    generateContent.mockResolvedValue({ text: JSON.stringify(ideas) });
+  it("asks once, then answers the same place from the cache", async () => {
+    groqChat.mockResolvedValue({ text: JSON.stringify(ideas) });
     const a = await suggestFor("Jaipur", 2, 1_000);
     const b = await suggestFor(" jaipur ", 2, 2_000);
-    expect(a.source).toBe("ai");
+    expect(a.source).toBe("model");
     expect(b).toEqual(a);
-    expect(generateContent).toHaveBeenCalledTimes(1);
-    expect(configOf(0).tools).toEqual([{ googleSearch: {} }]);
+    expect(groqChat).toHaveBeenCalledTimes(1);
+    expect(reqOf(0)).toMatchObject({ model: "m1" });
   });
 
   it("falls back to curated notes and does not cache the failure", async () => {
-    generateContent.mockRejectedValue(new Error("down"));
+    groqChat.mockRejectedValue(new Error("down"));
     const res = await suggestFor("Jaipur", 2, 1_000);
     expect(res.source).toBe("curated");
-    generateContent.mockReset().mockResolvedValue({ text: JSON.stringify(ideas) });
-    expect((await suggestFor("Jaipur", 2, 2_000)).source).toBe("ai");
+    groqChat.mockReset().mockResolvedValue({ text: JSON.stringify(ideas) });
+    expect((await suggestFor("Jaipur", 2, 2_000)).source).toBe("model");
   });
 });

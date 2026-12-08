@@ -12,23 +12,28 @@ import { CATEGORIES, type Category } from "@/lib/domain/types";
 import { eligibilityIssues } from "@/lib/engine/eligibility";
 import { formatMoney } from "@/lib/engine/money";
 import { sharesOf } from "@/lib/engine/split";
-import { dayKey, dayNumber } from "@/lib/engine/time";
-import { formatWhen } from "@/lib/datetime";
+import { plural } from "@/lib/labels";
+import { dayKey, tripDayTitle } from "@/lib/engine/time";
 import { nameOf } from "@/lib/data/actions";
 import { expensesCsv } from "@/lib/share";
 import { btn, input } from "@/components/ui/buttons";
 import { Avatar } from "@/components/ui/Avatar";
 import { ExpenseQuickAdd } from "@/components/expense/ExpenseQuickAdd";
+import { TipStrip } from "@/components/ai/TipStrip";
 
 const SPLIT_LABEL = {
-  equal: "split equally",
-  exact: "exact amounts",
+  equal: "equally",
+  exact: "by exact amounts",
   shares: "by shares",
   percent: "by percent",
 } as const;
 
+/** "5:00 pm": the day is already in the group heading. */
+const timeOf = (ms: number, timeZone: string) =>
+  new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", timeZone }).format(ms);
+
 export default function ExpensesPage() {
-  const { bundle, editExpense, addExpense } = useTripCtx();
+  const { bundle, editExpense, addExpense, me, analysis } = useTripCtx();
   const cur = bundle.trip.currency;
   const params = useSearchParams();
   const [q, setQ] = useState(() => params.get("q") ?? "");
@@ -63,12 +68,13 @@ export default function ExpensesPage() {
 
   return (
     <>
-      <PageHeader title="Expenses">
+      <PageHeader title="Expenses" hint="Every bill: who paid, how much, and who shares it.">
         <button type="button" onClick={download} className={`${btn.soft} rounded-2xl`}>
           <Download size={16} aria-hidden="true" /> CSV
         </button>
       </PageHeader>
       {bundle.trip.status === "open" && <ExpenseQuickAdd />}
+      <TipStrip page="expenses" className="mb-5" />
       <Card id="filters" className="mb-5">
         <div className="grid gap-3 md:grid-cols-[1fr_auto]">
           <div className="relative">
@@ -146,6 +152,16 @@ export default function ExpensesPage() {
         </Empty>
       ) : (
         <div className="space-y-6">
+          <p className="px-2 text-label text-muted">
+            <b className="text-ink">{plural(analysis.expenseCount, "bill")}</b> ·{" "}
+            {formatMoney(analysis.total, cur, { whole: true })} in total · your part{" "}
+            <b className="text-ink">
+              {formatMoney(analysis.people.find((p) => p.uid === me.uid)?.consumed ?? 0, cur, {
+                whole: true,
+              })}
+            </b>
+            . Tap a bill to change it.
+          </p>
           {groups.map(([date, list]) => (
             <section key={date} aria-labelledby={`d-${date}`}>
               <h2
@@ -153,7 +169,8 @@ export default function ExpensesPage() {
                 className="mb-2 flex items-baseline justify-between px-2 text-label text-muted"
               >
                 <span>
-                  <b className="text-ink">Day {dayNumber(bundle.trip.startDate, date)}</b> ·{" "}
+                  <b className="text-ink">{tripDayTitle(bundle.trip.startDate, bundle.trip.endDate, date)}</b>{" "}
+                  ·{" "}
                   {new Intl.DateTimeFormat("en-IN", {
                     weekday: "long",
                     day: "numeric",
@@ -190,16 +207,24 @@ export default function ExpensesPage() {
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-1.5 font-medium">
-                            <span className="truncate">{e.title}</span>
+                            <span className="truncate">
+                              <span className="sr-only">{M.label}: </span>
+                              {e.title}
+                            </span>
                             {e.fixed && (
                               <Lock size={13} className="shrink-0 text-muted" aria-label="Fixed cost" />
                             )}
                           </span>
                           <span className="block truncate text-caption text-muted">
-                            {M.label} · {nameOf(bundle, e.paidBy)} paid · {shares.size}{" "}
-                            {shares.size === 1 ? "person" : "people"}, {SPLIT_LABEL[e.split.type]} ·{" "}
-                            {formatWhen(e.occurredAt, bundle.trip.timeZone)}
+                            {e.paidBy === me.uid ? "You" : nameOf(bundle, e.paidBy)} paid · shared by{" "}
+                            {shares.size === 1 ? "1 person" : `${shares.size} people`}{" "}
+                            {SPLIT_LABEL[e.split.type]} · {timeOf(e.occurredAt, bundle.trip.timeZone)}
                           </span>
+                          {shares.has(me.uid) && (
+                            <span className="block text-caption font-medium text-accent">
+                              Your part: {formatMoney(shares.get(me.uid) ?? 0, cur, { whole: true })}
+                            </span>
+                          )}
                           {e.adminIncluded.length > 0 && (
                             <span className="block text-caption text-warn">
                               Admin included {e.adminIncluded.map((u) => nameOf(bundle, u)).join(", ")}

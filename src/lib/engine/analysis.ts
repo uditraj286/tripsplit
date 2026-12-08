@@ -9,7 +9,7 @@ export interface DayPoint {
   date: string;
   /** Day number from the trip's start (Day 1). Zero or negative before the trip, past the end after it. */
   day: number;
-  /** Short axis label: "D3" inside the trip's dates, "30 Nov" outside them. */
+  /** Short axis label: always the calendar date ("9 Dec"), so days before, during and after the trip read alike. */
   label: string;
   /** Spoken name: "Day 3" or "30 Nov". */
   name: string;
@@ -41,7 +41,7 @@ function dayPoint(start: string, end: string, date: string): DayPoint {
   return {
     date,
     day,
-    label: inside ? `D${day}` : short,
+    label: short,
     name: inside ? `Day ${day}` : short,
     total: 0,
     count: 0,

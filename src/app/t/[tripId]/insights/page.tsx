@@ -3,13 +3,15 @@
 import { Printer } from "lucide-react";
 import { useTripCtx } from "@/components/trip/TripContext";
 import { PageHeader } from "@/components/layout/PageHeader";
+import type { Currency } from "@/lib/domain/types";
+import { TipStrip } from "@/components/ai/TipStrip";
 import { Card } from "@/components/ui/Card";
 import { StepLine } from "@/components/charts/StepLine";
 import { StripedBar } from "@/components/charts/StripedBar";
 import { CATEGORY_META } from "@/components/expense/categories";
 import { ClosedBanner } from "@/components/settle/ClosedBanner";
 import { CATEGORIES } from "@/lib/domain/types";
-import { formatCompact, formatMoney } from "@/lib/engine/money";
+import { formatMoney } from "@/lib/engine/money";
 import { nameOf } from "@/lib/data/actions";
 import { btn } from "@/components/ui/buttons";
 import { netTone } from "@/lib/labels";
@@ -25,12 +27,13 @@ export default function InsightsPage() {
 
   return (
     <>
-      <PageHeader title="Insights">
+      <PageHeader title="Insights" hint="Where the money went: by category, day, stop and person.">
         <button type="button" onClick={() => window.print()} className={`${btn.soft} no-print rounded-2xl`}>
           <Printer size={16} aria-hidden="true" /> Print / PDF
         </button>
       </PageHeader>
       <ClosedBanner />
+      <TipStrip page="insights" title="Ways to save" className="mb-5" />
       <div className="grid gap-5 lg:grid-cols-3">
         <Card id="sum" title="Trip total">
           <p className="text-[clamp(2.5rem,5vw,4rem)] font-semibold leading-none tracking-[-0.04em] tabular-nums">
@@ -38,7 +41,7 @@ export default function InsightsPage() {
           </p>
           <dl className="mt-5 grid grid-cols-2 gap-4 text-label">
             <div>
-              <dt className="text-muted">Expenses</dt>
+              <dt className="text-muted">Bills</dt>
               <dd className="text-title tabular-nums">{a.expenseCount}</dd>
             </div>
             <div>
@@ -46,13 +49,13 @@ export default function InsightsPage() {
               <dd className="text-title tabular-nums">{bundle.members.length}</dd>
             </div>
             <div>
-              <dt className="text-muted">Per person (avg)</dt>
+              <dt className="text-muted">Average per person</dt>
               <dd className="text-title tabular-nums">
-                {formatMoney(Math.round(a.total / Math.max(1, bundle.members.length)), cur)}
+                {formatMoney(a.total / Math.max(1, bundle.members.length), cur, { whole: true })}
               </dd>
             </div>
             <div>
-              <dt className="text-muted">Payments to settle</dt>
+              <dt className="text-muted">Payments to settle up</dt>
               <dd className="text-title tabular-nums">{a.settlement.length}</dd>
             </div>
           </dl>
@@ -92,7 +95,7 @@ export default function InsightsPage() {
                     </span>
                     <span className="tabular-nums">
                       <b>{formatMoney(c.total, cur)}</b>{" "}
-                      <span className="text-muted">{Math.round((c.total / catTotal) * 100)}%</span>
+                      <span className="text-muted">· {Math.round((c.total / catTotal) * 100)}% of all</span>
                     </span>
                   </div>
                   <StripedBar
@@ -103,8 +106,9 @@ export default function InsightsPage() {
                   />
                   {c.budget !== null && (
                     <p className={`mt-1 text-caption ${c.total > c.budget ? "text-bad" : "text-muted"}`}>
-                      Budget {formatMoney(c.budget, cur)}
-                      {c.total > c.budget ? `, over by ${formatMoney(c.total - c.budget, cur)}` : ""}
+                      {c.total > c.budget
+                        ? `${formatMoney(c.total - c.budget, cur, { whole: true })} over the ${formatMoney(c.budget, cur, { whole: true })} budget`
+                        : `${formatMoney(c.budget - c.total, cur, { whole: true })} left of the ${formatMoney(c.budget, cur, { whole: true })} budget`}
                     </p>
                   )}
                 </li>
@@ -113,16 +117,16 @@ export default function InsightsPage() {
           </ul>
         </Card>
 
-        <Card id="paid-vs" title="Paid vs. share" className="lg:col-span-2">
+        <Card id="paid-vs" title="Paid vs. used" className="lg:col-span-2">
           <p className="-mt-2 mb-4 text-label text-muted">
-            What each person paid, against what they actually used.
+            What each person paid for the group, against their part of the bills.
           </p>
           <div className="mb-3 flex gap-4 text-caption text-muted">
             <span className="flex items-center gap-1.5">
-              <span className="hatch inline-block h-3 w-5 rounded" aria-hidden="true" /> Paid
+              <span className="hatch inline-block h-3 w-5 rounded" aria-hidden="true" /> Paid for the group
             </span>
             <span className="flex items-center gap-1.5">
-              <span className="inline-block h-3 w-5 rounded bg-pink" aria-hidden="true" /> Share used
+              <span className="inline-block h-3 w-5 rounded bg-pink" aria-hidden="true" /> Their part
             </span>
           </div>
           <table className="w-full text-label">
@@ -147,7 +151,9 @@ export default function InsightsPage() {
                           className="hatch h-3 rounded"
                           style={{ width: `${(p.paid / maxPerson) * 100}%`, minWidth: 2 }}
                         />
-                        <span className="shrink-0 tabular-nums text-muted">{formatMoney(p.paid, cur)}</span>
+                        <span className="shrink-0 tabular-nums text-muted">
+                          {formatMoney(p.paid, cur, { whole: true })}
+                        </span>
                       </div>
                       <div className="flex items-center gap-2">
                         <div
@@ -155,13 +161,13 @@ export default function InsightsPage() {
                           style={{ width: `${(p.consumed / maxPerson) * 100}%`, minWidth: 2 }}
                         />
                         <span className="shrink-0 tabular-nums text-muted">
-                          {formatMoney(p.consumed, cur)}
+                          {formatMoney(p.consumed, cur, { whole: true })}
                         </span>
                       </div>
                     </div>
                   </td>
                   <td className={`w-28 py-3 text-right font-semibold tabular-nums ${netTone(p.net)}`}>
-                    {formatMoney(p.net, cur, { sign: true })}
+                    {netShort(p.net, cur)}
                   </td>
                 </tr>
               ))}
@@ -172,7 +178,7 @@ export default function InsightsPage() {
         <Card id="days" title="Day by day">
           <StepLine
             points={a.byDay.map((d) => ({ label: d.label, value: d.total }))}
-            format={(v) => formatCompact(v, cur)}
+            format={(v) => formatMoney(v, cur, { whole: true })}
             caption="Spending on each day of the trip"
           />
         </Card>
@@ -183,7 +189,7 @@ export default function InsightsPage() {
               <li key={s.stopId ?? "none"}>
                 <div className="mb-1 flex justify-between text-label">
                   <span>{s.name}</span>
-                  <span className="tabular-nums">{formatMoney(s.total, cur)}</span>
+                  <span className="tabular-nums">{formatMoney(s.total, cur, { whole: true })}</span>
                 </div>
                 <div className="h-2.5 rounded-full bg-subtle">
                   <div
@@ -196,47 +202,91 @@ export default function InsightsPage() {
           </ul>
         </Card>
 
-        <Card id="matrix" title="Who used what" className="overflow-x-auto lg:col-span-2">
-          <table className="w-full min-w-[520px] text-label">
-            <caption className="sr-only">Each person’s share by category</caption>
-            <thead>
-              <tr className="text-caption text-muted">
-                <th scope="col" className="py-2 text-left font-normal">
-                  Person
-                </th>
-                {used.map((c) => (
-                  <th key={c} scope="col" className="py-2 text-right font-normal">
-                    {CATEGORY_META[c].label}
+        <Card id="matrix" title="What each person used" className="lg:col-span-2">
+          <div
+            className="overflow-x-auto rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+            tabIndex={0}
+            role="region"
+            aria-label="What each person used, scrolls sideways"
+          >
+            <table className="w-full min-w-[520px] text-label">
+              <caption className="sr-only">Each person’s share by category</caption>
+              <thead>
+                <tr className="text-caption text-muted">
+                  <th scope="col" className="py-2 text-left font-normal">
+                    Person
                   </th>
-                ))}
-                <th scope="col" className="py-2 text-right font-normal">
-                  Total
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {a.people.map((p) => {
-                const row = a.byPersonCategory.get(p.uid);
-                return (
-                  <tr key={p.uid} className="border-t border-line">
-                    <th scope="row" className="py-2.5 text-left font-medium">
-                      {nameOf(bundle, p.uid)}
+                  {used.map((c) => (
+                    <th key={c} scope="col" className="py-2 text-right font-normal">
+                      {CATEGORY_META[c].label}
                     </th>
-                    {used.map((c) => (
-                      <td key={c} className="py-2.5 text-right tabular-nums">
-                        {formatMoney(row?.get(c) ?? 0, cur)}
+                  ))}
+                  <th scope="col" className="py-2 text-right font-normal">
+                    Total
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {a.people.map((p) => {
+                  const row = a.byPersonCategory.get(p.uid);
+                  return (
+                    <tr key={p.uid} className="border-t border-line">
+                      <th scope="row" className="py-2.5 text-left font-medium">
+                        {nameOf(bundle, p.uid)}
+                      </th>
+                      {used.map((c) => (
+                        <td key={c} className="py-2.5 text-right tabular-nums">
+                          {formatMoney(row?.get(c) ?? 0, cur, { whole: true })}
+                        </td>
+                      ))}
+                      <td className="py-2.5 text-right font-semibold tabular-nums">
+                        {formatMoney(p.consumed, cur, { whole: true })}
                       </td>
-                    ))}
-                    <td className="py-2.5 text-right font-semibold tabular-nums">
-                      {formatMoney(p.consumed, cur)}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </Card>
       </div>
+      <InShort />
     </>
+  );
+}
+
+/** "Gets ₹5,630" / "Pays ₹3,920" / "Square", in whole rupees. */
+function netShort(net: number, cur: Currency): string {
+  if (Math.round(net / 100) === 0) return "Square";
+  const amount = formatMoney(Math.abs(net), cur, { whole: true });
+  return net > 0 ? `Gets ${amount}` : `Pays ${amount}`;
+}
+
+/** The three facts most people want, in plain sentences, before any chart. */
+function InShort() {
+  const { bundle, analysis: a } = useTripCtx();
+  const cur = bundle.trip.currency;
+  const money = (m: number) => formatMoney(m, cur, { whole: true });
+  if (!a.total) return null;
+  const top = [...a.byCategory].sort((x, y) => y.total - x.total)[0];
+  const day = a.peakDay;
+  const stop = [...a.byStop].filter((s) => s.stopId).sort((x, y) => y.total - x.total)[0];
+  const facts = [
+    top &&
+      `Most money went on ${CATEGORY_META[top.category].label.toLowerCase()}: ${money(top.total)} (${Math.round((top.total / a.total) * 100)}% of all).`,
+    day && `${day.name} cost the most: ${money(day.total)}.`,
+    stop && `${stop.name} was the costliest stop: ${money(stop.total)}.`,
+  ].filter(Boolean) as string[];
+  return (
+    <Card id="in-short" title="In short" className="mt-5">
+      <ul className="-mt-1 grid gap-2 text-[1rem] text-ink">
+        {facts.map((f) => (
+          <li key={f} className="flex gap-2">
+            <span aria-hidden="true" className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+            {f}
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

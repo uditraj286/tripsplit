@@ -10,8 +10,18 @@ import { getTravelIdeas } from "@/lib/ai/travelClient";
 import { runInBackground } from "@/lib/async";
 import type { Stop } from "@/lib/domain/types";
 import { orderStops } from "@/lib/engine/route";
+import { messageOf } from "@/components/ui/Toast";
+import { runAction } from "@/components/ai/chat/runAction";
 
-export type Turn = { id: number; question: string; stopId?: string; reply?: ChatReply };
+/** Per action button on a reply: running, done (with what happened) or failed (with why). */
+export type ActionState = { status: "busy" | "done" | "error"; note: string };
+export type Turn = {
+  id: number;
+  question: string;
+  stopId?: string;
+  reply?: ChatReply;
+  acted?: Record<number, ActionState>;
+};
 
 export interface TripChatState {
   turns: Turn[];
@@ -22,8 +32,15 @@ export interface TripChatState {
   /** Follow-up chips after the latest reply. */
   followUps: string[];
   ask: (question: string) => void;
+  /** Carry out action `index` of a reply, after the person tapped its button. */
+  act: (turnId: number, index: number) => void;
   stop: () => void;
   reset: () => void;
+  /** Whether the floating panel is open. */
+  panelOpen: boolean;
+  /** Open the floating panel, asking `question` first when given (used by "Ask why" on tips). */
+  openPanel: (question?: string) => void;
+  closePanel: () => void;
 }
 
 const TripChatContext = createContext<TripChatState | null>(null);
@@ -43,6 +60,7 @@ export function TripChatProvider({ children }: { children: ReactNode }) {
   const { bundle, me, analysis } = useTripCtx();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [working, setWorking] = useState<string | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
   const request = useRef<AbortController | null>(null);
   const previousStop = useRef<string | undefined>(undefined);
   const ideas = useRef(new Map<string, TravelIdeas>());
@@ -68,7 +86,11 @@ export function TripChatProvider({ children }: { children: ReactNode }) {
           `What can we visit in ${lastStop.name}?`,
           `Weather in ${lastStop.name} this week?`,
         ]
-      : ["Who pays whom?", "What’s our route?", place ? `Ideas for ${place.name}` : "What should we pack?"]
+      : [
+          "Why are our shares different?",
+          "Who pays whom?",
+          place ? `Ideas for ${place.name}` : "What’s our route?",
+        ]
   )
     .filter((q) => !asked.has(q))
     .slice(0, 3);
@@ -136,6 +158,23 @@ export function TripChatProvider({ children }: { children: ReactNode }) {
     runInBackground(Promise.resolve(askIdeas(id, plan.stop, plan.topic)));
   };
 
+  const mark = (turnId: number, index: number, state: ActionState) =>
+    setTurns((list) =>
+      list.map((t) => (t.id === turnId ? { ...t, acted: { ...t.acted, [index]: state } } : t)),
+    );
+
+  const act = (turnId: number, index: number) => {
+    const turn = turns.find((t) => t.id === turnId);
+    const action = turn?.reply?.actions?.[index];
+    if (!action || turn?.acted?.[index]) return;
+    mark(turnId, index, { status: "busy", note: "Saving…" });
+    runInBackground(
+      runAction(bundle, me, action)
+        .then((note) => mark(turnId, index, { status: "done", note }))
+        .catch((e: unknown) => mark(turnId, index, { status: "error", note: messageOf(e) })),
+    );
+  };
+
   const cancel = () => {
     request.current?.abort();
     request.current = null;
@@ -154,7 +193,25 @@ export function TripChatProvider({ children }: { children: ReactNode }) {
     setTurns([]);
   };
 
-  const value = { turns, working, starters, followUps, ask, stop, reset };
+  const openPanel = (question?: string) => {
+    setPanelOpen(true);
+    if (question) ask(question);
+  };
+  const closePanel = () => setPanelOpen(false);
+
+  const value = {
+    turns,
+    working,
+    starters,
+    followUps,
+    ask,
+    act,
+    stop,
+    reset,
+    panelOpen,
+    openPanel,
+    closePanel,
+  };
   return <TripChatContext.Provider value={value}>{children}</TripChatContext.Provider>;
 }
 
