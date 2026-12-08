@@ -6,11 +6,11 @@ import type { Currency } from "@/lib/domain/types";
  * keep their paise.
  */
 export function formatMoney(
-  minor: number,
+  amount: number,
   currency: Currency | string,
   opts: { sign?: boolean; whole?: boolean } = {},
 ): string {
-  if (opts.whole) minor = Math.round(minor / 100) * 100;
+  const minor = opts.whole ? Math.round(amount / 100) * 100 : amount;
   const whole = minor % 100 === 0;
   const s = new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
     style: "currency",

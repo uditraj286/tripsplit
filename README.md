@@ -534,16 +534,31 @@ npm run check       # lint + types + formatting + coverage gate, as CI runs it
 
 ### Judging criteria → evidence
 
-| Criterion                   | Where to look                                                                                                                                                                                                                                                                            |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Problem statement alignment | The statement's Rajasthan trip is a golden test with exact totals ([`scenario.test.ts`](tests/unit/scenario.test.ts)) and a browser journey ([`journeys.spec.ts`](tests/e2e/journeys.spec.ts)); late joiners, fewest payments, FX and route order in [`src/lib/engine`](src/lib/engine). |
-| Code quality                | Strict TypeScript, zod at every boundary, ESLint + SonarJS, Prettier; storage behind one `TripRepo` port with local and Firestore adapters ([`repo.ts`](src/lib/data/repo.ts)); decisions in [`docs/adr`](docs/adr).                                                                     |
-| Security                    | Per-request nonce CSP ([`proxy.ts`](src/proxy.ts)), rate limits, body caps, same-origin and token checks ([`src/lib/security`](src/lib/security)), member-only Firestore rules, keys server-side only; tested in [`security.test.ts`](tests/unit/security.test.ts).                      |
-| Efficiency                  | Pure engine recomputes in memory; API responses cached and AI calls de-duplicated; map and charts loaded on demand; AI falls back to rules so nothing waits on a model.                                                                                                                  |
-| Testing                     | Pyramid of engine, data, API, component and browser tests with an enforced coverage gate: [`docs/TESTING.md`](docs/TESTING.md).                                                                                                                                                          |
-| Accessibility               | Keyboard-only journey, axe on every tested page in both themes, labelled charts, reduced-motion support ([`journeys.spec.ts`](tests/e2e/journeys.spec.ts), [`pages.spec.ts`](tests/e2e/pages.spec.ts)).                                                                                  |
+| Criterion                   | Where to look                                                                                                                                                                                                                                                                                                                 |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Problem statement alignment | The statement's Rajasthan trip is a golden test with exact totals ([`scenario.test.ts`](tests/unit/scenario.test.ts)) and a browser journey ([`journeys.spec.ts`](tests/e2e/journeys.spec.ts)); late joiners, fewest payments, FX and route order in [`src/lib/engine`](src/lib/engine).                                      |
+| Code quality                | [Enforced standards](#code-quality-standards-enforced-not-aspirational): strict TypeScript, zod at every boundary, ESLint + SonarJS with size and complexity limits, Prettier; storage behind one `TripRepo` port with local and Firestore adapters ([`repo.ts`](src/lib/data/repo.ts)); decisions in [`docs/adr`](docs/adr). |
+| Security                    | Per-request nonce CSP ([`proxy.ts`](src/proxy.ts)), rate limits, body caps, same-origin and token checks ([`src/lib/security`](src/lib/security)), member-only Firestore rules, keys server-side only; tested in [`security.test.ts`](tests/unit/security.test.ts).                                                           |
+| Efficiency                  | Pure engine recomputes in memory; API responses cached and AI calls de-duplicated; map and charts loaded on demand; AI falls back to rules so nothing waits on a model.                                                                                                                                                       |
+| Testing                     | Pyramid of engine, data, API, component and browser tests with an enforced coverage gate: [`docs/TESTING.md`](docs/TESTING.md).                                                                                                                                                                                               |
+| Accessibility               | Keyboard-only journey, axe on every tested page in both themes, labelled charts, reduced-motion support ([`journeys.spec.ts`](tests/e2e/journeys.spec.ts), [`pages.spec.ts`](tests/e2e/pages.spec.ts)).                                                                                                                       |
 
 Details, exclusions and the bugs the tests found are in [docs/TESTING.md](docs/TESTING.md).
+
+### Code quality standards (enforced, not aspirational)
+
+Each rule below fails `npm run check` and CI, so code that breaks it cannot be merged.
+
+| Standard              | Rule                                                                                                                                      | Enforced in                              |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Strict TypeScript     | `strict`, `noUncheckedIndexedAccess`, `noImplicitReturns`, `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch`, no `any` | [`tsconfig.json`](tsconfig.json), ESLint |
+| Readable functions    | SonarJS cognitive complexity ≤ 15, nesting depth ≤ 4, ≤ 7 parameters, no nested ternaries                                                 | [`eslint.config.mjs`](eslint.config.mjs) |
+| Focused modules       | ≤ 500 lines of code per file; screens compose small components, logic lives in pure `lib/` functions                                      | [`eslint.config.mjs`](eslint.config.mjs) |
+| Safe defaults         | `===` only (`== null` is the one allowed loose check), `prefer-const`, no parameter reassignment, type-only imports                       | [`eslint.config.mjs`](eslint.config.mjs) |
+| No hidden exceptions  | No `@ts-ignore` and no hook-dependency suppressions; the only two lint exceptions are documented `data:` image URLs                       | code review, `grep eslint-disable src`   |
+| One logger            | `no-console` everywhere except [`src/lib/log.ts`](src/lib/log.ts), which trims messages and never logs bodies or keys                     | [`eslint.config.mjs`](eslint.config.mjs) |
+| Consistent formatting | Prettier, `.editorconfig`, LF line endings, Node 22 pinned in `.nvmrc`                                                                    | CI `format:check`                        |
+| Decisions on record   | Every architectural choice is an ADR ([index](docs/adr/README.md))                                                                        | [`docs/adr`](docs/adr)                   |
 
 ---
 

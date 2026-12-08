@@ -137,11 +137,11 @@ export default function RouteMap({
       ),
     [legs, now],
   );
-  const scene = useRef({ look, dark, routeData });
+  const scene = useRef({ look, dark, routeData, legs, pts, spend, sights });
 
   useEffect(() => {
     selectRef.current = onSelect;
-    scene.current = { look, dark, routeData };
+    scene.current = { look, dark, routeData, legs, pts, spend, sights };
   });
 
   // Build the map only once its box scrolls into view: nothing heavy loads for people who never look at it.
@@ -161,6 +161,8 @@ export default function RouteMap({
     runInBackground(
       import("maplibre-gl").then(({ default: gl }) => {
         if (cancelled || !el.current) return;
+        // The latest stops, legs and spend; `key` below decides when the map is rebuilt.
+        const { legs: drawLegs, pts: drawPts, spend: drawSpend } = scene.current;
         map.current?.remove();
         markers.current.clear();
         const m = new gl.Map({
@@ -188,9 +190,12 @@ export default function RouteMap({
 
         fit.current = () => {
           const tilt = tilted.current ? TILT - 10 : 0;
-          if (!pts.length) return m.easeTo({ center: [79, 22.5], zoom: 3.4, pitch: tilt, bearing: 0 });
+          if (!drawPts.length) {
+            m.easeTo({ center: [79, 22.5], zoom: 3.4, pitch: tilt, bearing: 0 });
+            return;
+          }
           const bounds = new gl.LngLatBounds();
-          pts.forEach((s) => bounds.extend(lngLat(at(s))));
+          drawPts.forEach((s) => bounds.extend(lngLat(at(s))));
           m.fitBounds(bounds, { padding: 90, maxZoom: 12, pitch: tilt, bearing: tilted.current ? -12 : 0 });
         };
 
@@ -214,7 +219,7 @@ export default function RouteMap({
         });
 
         const nextBadges: Badge[] = [];
-        for (const leg of legs) {
+        for (const leg of drawLegs) {
           if (!placed(leg.from) || !placed(leg.to)) continue;
           const badge = document.createElement("div");
           badge.className = "ts-leg";
@@ -223,8 +228,8 @@ export default function RouteMap({
           nextBadges.push({ el: badge, leg });
         }
 
-        pts.forEach((s, i) => {
-          const box = holder(stopElement(i + 1, s.name, spend?.get(s.id)?.count ?? 0));
+        drawPts.forEach((s, i) => {
+          const box = holder(stopElement(i + 1, s.name, drawSpend?.get(s.id)?.count ?? 0));
           box.title = s.name;
           box.addEventListener("click", () => {
             setOpenSight(null);
@@ -246,7 +251,6 @@ export default function RouteMap({
       map.current = null;
     };
     // `key` captures every coordinate, name and mode that affects the drawing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, visible]);
 
   // The sights around each stop, as small icon markers.
@@ -305,7 +309,7 @@ export default function RouteMap({
     const m = map.current;
     const gl = glRef.current;
     if (!target || !m || !gl || playback.current) return;
-    const around = sights.get(selectedId ?? "")?.sights ?? [];
+    const around = scene.current.sights.get(selectedId ?? "")?.sights ?? [];
     const bounds = new gl.LngLatBounds(target.getLngLat(), target.getLngLat());
     around.forEach((x) => bounds.extend([x.lon, x.lat]));
     m.fitBounds(bounds, {
@@ -317,8 +321,7 @@ export default function RouteMap({
       animate: !reducedMotion(),
       duration: 2400,
     });
-    // Re-frame when the sights for this stop arrive, not on every sights update elsewhere.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Re-frame when the sights for this stop arrive (nearbyKey), not on every sights update elsewhere.
   }, [selectedId, badges, nearbyKey]);
 
   const ease = (opts: Parameters<GlMap["easeTo"]>[0]) => {
